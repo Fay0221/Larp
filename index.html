@@ -44,11 +44,14 @@ import {getDatabase,ref,get,set,update,push,onValue} from "https://www.gstatic.c
 
 // ▼▼▼ 換成你自己的 Firebase 設定 ▼▼▼
 const firebaseConfig = {
-  apiKey: "貼上",
-  authDomain: "貼上",
-  databaseURL: "貼上",
-  projectId: "貼上",
-  appId: "貼上"
+  apiKey: "AIzaSyD8v5Vot-2gqv12seBLAcbNoMhVzu2kWqA",
+  authDomain: "larp-3a8ce.firebaseapp.com",
+  databaseURL: "https://larp-3a8ce-default-rtdb.asia-southeast1.firebasedatabase.app/",
+  projectId: "larp-3a8ce",
+  storageBucket: "larp-3a8ce.firebasestorage.app",
+  messagingSenderId: "973811592612",
+  appId: "1:973811592612:web:4110ba759642dd8216a531",
+  measurementId: "G-LCH7XDDRNK"
 };
 // ▲▲▲
 const fb=initializeApp(firebaseConfig), auth=getAuth(fb), db=getDatabase(fb);
