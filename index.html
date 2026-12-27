@@ -30,6 +30,13 @@ label{display:inline-block;margin-right:10px}
 </head>
 <body>
 <main id="app">載入中…</main>
+<script>
+// 卡住時把原因顯示在畫面上
+function showErr(m){document.getElementById('app').textContent='發生錯誤：'+m}
+addEventListener('error',e=>showErr(e.message||'程式載入失敗'),true);
+addEventListener('unhandledrejection',e=>showErr(e.reason?.message||e.reason));
+setTimeout(()=>{const a=document.getElementById('app');if(a.textContent==='載入中…')showErr('連線逾時，請檢查 firebaseConfig（特別是 databaseURL）是否正確')},10000);
+</script>
 <script type="module">
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInAnonymously,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
