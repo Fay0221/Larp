@@ -84,6 +84,8 @@ const money=v=>{const t=String(v).replace(/,/g,'').trim();return t&&Number.isFin
 const ofP=c=>c.of||players().find(x=>x[1].name===c.cat)?.[0];
 const catsOf=r=>Object.values(D.pub.searchCats?.[r]||{});
 const revealed=()=>!!D.pub.revealRounds?.['r'+nowR()];
+const subOf=c=>c.sub||c.cat;
+let synced=false;
 const byRound=o=>entries(o).sort((a,b)=>(a[1].round||0)-(b[1].round||0));
 const btn=(act,label,arg='',cls='')=>`<button class="${cls}" data-act="${act}" data-arg="${esc(arg)}">${esc(label)}</button>`;
 // data-path 欄位：改完(離開欄位)即自動儲存
@@ -151,7 +153,7 @@ function roundInfo(P,r){
   const t=P.roundDesc?.[r], m=P.roundMedia?.[r];
   return t||m?`<div class="card">${t?`<div class="text">${esc(t)}</div>`:''}${att(m)}${m?.video?btn('video','▶ 播放影片',m.video,'main'):''}</div>`:'';
 }
-const clueList=o=>entries(o).map(([,c])=>block(c,c.title,c.cat)).join('')||'<p><small>目前還沒有線索</small></p>';
+const clueList=o=>entries(o).map(([,c])=>block(c,c.title,[c.cat,c.sub].filter(Boolean).join('／'))).join('')||'<p><small>目前還沒有線索</small></p>';
 
 const views={
  pubc:P=>clueList(P.clues),
@@ -170,12 +172,12 @@ const views={
  },
  search(P,m){
   const r='r'+(P.round||1), list=Object.values(P.search||{});
-  if(isHost) return `<div class="card">${check('pub/searchOn',P.searchOn,'開放蒐證')}<div>每人可隱藏條數(0＝一律公開)<input type="number" min="0" data-path="pub/hideMax" data-k="hm" value="${P.hideMax||0}"></div>${rounds(P).map(n=>`<div class="card"><div>${esc(roundName(P,n))} 每人可抽 <input type="number" min="0" data-path="pub/quota/r${n}" data-k="q${n}" value="${P.quota?.['r'+n]||0}"></div><small>本輪開放的分類(點選切換)</small><br>${list.map(c=>btn('toggleCat',c.name,n+'|'+c.name,catsOf('r'+n).includes(c.name)?'on':'')).join('')}</div>`).join('')}<small>蒐證期間請保持此頁面開啟，才會派發線索。</small></div>`+list.map(c=>`<div class="card">${esc(c.name)}：剩 ${c.n} 條</div>`).join('');
+  if(isHost) return `<div class="card">${check('pub/searchOn',P.searchOn,'開放蒐證')}<div>每人可隱藏條數(0＝一律公開)<input type="number" min="0" data-path="pub/hideMax" data-k="hm" value="${P.hideMax||0}"></div>${rounds(P).map(n=>`<div class="card"><div>${esc(roundName(P,n))} 每人可抽 <input type="number" min="0" data-path="pub/quota/r${n}" data-k="q${n}" value="${P.quota?.['r'+n]||0}"></div><small>本輪開放的分類(點選切換)</small><br>${Object.values(P.bigCats||{}).map(x=>({name:x})).map(c=>btn('toggleCat',c.name,n+'|'+c.name,catsOf('r'+n).includes(c.name)?'on':'')).join('')}</div>`).join('')}<small>蒐證期間請保持此頁面開啟，才會派發線索。</small></div>`+list.map(c=>`<div class="card">${esc(c.cat)}／${esc(c.name)}：剩 ${c.n} 條</div>`).join('');
   const left=Math.max((P.quota?.[r]||0)-(m.used?.[r]||0),0), hide=Math.max((P.hideMax||0)-(m.hidden||0),0), wait=D.req?.[pid];
   const head=`<div class="card"><span class="tag">本輪可抽 ${left}</span>${P.hideMax?`<span class="tag">可隱藏 ${hide}</span>`:''}<h3>蒐證</h3><small>${wait?'派發中，請稍候(需主持人在線)':esc(m.msg)}</small></div>`;
-  const ask=picking?`<div class="card">確認搜索「${esc(picking)}」？<br>${hide?btn('draw','搜索並公開','1','main')+btn('draw','搜索並隱藏',''):btn('draw','確認搜索','1','main')}${btn('pick','取消','')}</div>`:'';
-  const picked=Object.keys(m.picked?.[r]||{}), avail=c=>c.n-[pid,...picked].reduce((t,k)=>t+(c.own?.[k]||0),0);
-  return head+ask+list.filter(c=>catsOf(r).includes(c.name)).map(c=>`<button class="wide" data-act="pick" data-arg="${esc(c.name)}" ${!left||wait||avail(c)<1?'disabled':''}>${esc(c.name)}</button>`).join('');
+  const ask=picking?`<div class="card">確認搜索「${esc(picking.split('|')[1])}」？<br>${hide?btn('draw','搜索並公開','1','main')+btn('draw','搜索並隱藏',''):btn('draw','確認搜索','1','main')}${btn('pick','取消','')}</div>`:'';
+  const done=Object.values(m.subs?.[r]||{}), picked=Object.keys(m.picked?.[r]||{}), avail=c=>c.n-[pid,...picked].reduce((t,k)=>t+(c.own?.[k]||0),0);
+  return head+ask+list.filter(c=>catsOf(r).includes(c.cat)).map(c=>`<button class="wide" data-act="pick" data-arg="${esc(c.cat+'|'+c.name)}" ${!left||wait||avail(c)<1||done.includes(c.cat+'|'+c.name)?'disabled':''}>${esc(c.name)}${done.includes(c.cat+'|'+c.name)?'(本輪已選)':''}</button>`).join('');
  },
  vote(P,m){
   const r='r'+nowR(), on=P.voteRounds?.[r], cfg=P.voteCfg?.[r]||{}, item=cfg.type==='item', name=i=>P.players?.[i]?.name;
@@ -199,7 +201,7 @@ const views={
   const inp=(k,dk,ph)=>`<input class="wide" data-e="${k}" data-k="${dk}" placeholder="${ph}" value="${esc(editing[k])}" ${k==='cat'?'list="cats"':''}>`;
   const box=(k,v,l)=>`<label><input type="checkbox" data-e="${k}" ${v?'checked':''}> ${esc(l)}</label>`;
   const form=()=>{const item=editing.kind==='item';return `<div class="card">類型 ${sel('data-e="kind"',editing.kind,[['','線索'],['item','物品']])}
-   ${inp('title','et','名稱')}${inp('cat','ec','分類(可選既有或輸入新的)')}<datalist id="cats">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
+   ${inp('title','et','名稱')}${inp('cat','ec','大分類(可選既有或輸入新的)')}<input class="wide" data-e="sub" data-k="es" list="subs" placeholder="小分類(玩家蒐證時看到的名稱)" value="${esc(editing.sub)}"><datalist id="subs">${[...new Set(all.map(x=>x[1].sub).filter(Boolean))].map(c=>`<option value="${esc(c)}">`).join('')}</datalist><datalist id="cats">${cats.map(c=>`<option value="${esc(c)}">`).join('')}</datalist>
    <textarea data-e="text" data-k="ex" placeholder="內容">${esc(editing.text)}</textarea>${uploads('@e',editing)}
    ${item?inp('price','ep','價格')+inp('note','en','備註')+`<div>價格公開 ${sel('data-e="priceAt"',editing.priceAt,from('起',[['','不公開'],[0,'立即']]))}</div><div>獲得者 ${sel('data-e="owner"',editing.owner,[['','未獲得'],...ps])}</div>`:`<div>私下發給：${ps.map(([i,n])=>box('to:'+i,editing.to?.[i],n)).join('')}</div>`}
    <div>${box('pub',editing.pub,'立即公開')}</div><div>指定輪次公開 ${sel('data-e="pubRound"',editing.pubRound,from('起',[[0,'不指定']]))}</div>
@@ -207,7 +209,7 @@ const views={
    <div>屬於哪位玩家(本人抽不到) ${sel('data-e="of"',editing.of,[['','無'],...ps])}</div>${btn('saveClue','存檔並發送','','main')}${btn('cancel','取消')}</div>`};
   const list=all.filter(([,c])=>{
     const used=!free(c);
-    return (!filter.cat||c.cat===filter.cat) && (!filter.kind||(c.kind||'clue')===filter.kind) && (!filter.st||(filter.st==='used')===used) && `${c.title||''} ${c.text||''} ${c.cat||''}`.includes(filter.q);
+    return (!filter.cat||c.cat===filter.cat) && (!filter.kind||(c.kind||'clue')===filter.kind) && (!filter.st||(filter.st==='used')===used) && `${c.title||''} ${c.text||''} ${c.cat||''} ${c.sub||''}`.includes(filter.q);
   });
   const isNew=editing&&!editing.role&&!D.host.clues?.[editing.id];
   return `<div class="card"><input class="wide" data-filter="q" data-k="fq" placeholder="搜尋(打完按 Enter)" value="${esc(filter.q)}">
@@ -216,7 +218,7 @@ const views={
     if(editing?.id===id) return form();
     const who=ps.filter(([i])=>c.to?.[i]).map(x=>x[1]);
     const status=[isPub(c)&&'已公開',c.pubRound&&!isPub(c)&&roundName(P,c.pubRound)+'公開',who.length&&(c.kind==='item'?'獲得者 ':'已發給 ')+who.join('、'),c.drawRound&&roundName(P,c.drawRound)+'起可抽'].filter(Boolean).join('／')||'未分配';
-    return `<div class="card"><button class="pen" data-act="editClue" data-arg="${id}" aria-label="編輯">✏️</button><span class="tag">${esc(c.cat||'未分類')}</span><h3>${c.kind==='item'?'🎁 ':''}${esc(c.title||'(無標題)')}</h3><small>${esc(status)}</small><div class="text">${esc(c.text)}</div>${c.price?`<div>價格：${esc(money(c.price))}</div>`:''}<small>${esc(c.note)}</small>${att(c)}${btn('delClue','刪除',id)}</div>`}).join('');
+    return `<div class="card"><button class="pen" data-act="editClue" data-arg="${id}" aria-label="編輯">✏️</button><span class="tag">${esc(c.cat||'未分類')}${c.sub?'／'+esc(c.sub):''}</span><h3>${c.kind==='item'?'🎁 ':''}${esc(c.title||'(無標題)')}</h3><small>${esc(status)}</small><div class="text">${esc(c.text)}</div>${c.price?`<div>價格：${esc(money(c.price))}</div>`:''}<small>${esc(c.note)}</small>${att(c)}${btn('delClue','刪除',id)}</div>`}).join('');
  },
  score:P=>(isHost?`<div class="card">${check('pub/showScore',P.showScore,'讓玩家看到此頁籤')}${field('pub/scoreName',P.scoreName,'頁籤名稱(預設：目前分數)')}</div>`:'')+
   players().map(([i,x])=>`<div class="card">${esc(x.name)}：${isHost?`<input type="number" data-path="pub/scores/${i}" data-k="s${i}" value="${P.scores?.[i]||0}">`:`<b>${Number(P.scores?.[i])||0}</b>`}${isHost?field(`host/scoreNote/${i}`,D.host.scoreNote?.[i],'備註(僅主持人可見)'):''}</div>`).join(''),
@@ -243,17 +245,19 @@ const views={
 
 // 把主持人資料同步成玩家可讀的副本
 function sync(){
-  const u={}, pick=c=>({cat:c.cat||null,files:c.files||null,img:c.img||null,kind:c.kind||null,note:c.note||null,price:revealed()||(c.priceAt!=null&&nowR()>=c.priceAt)?c.price||null:null,text:c.text||null,title:c.title||null});
+  const u={}, pick=c=>({cat:c.cat||null,sub:c.sub||null,files:c.files||null,img:c.img||null,kind:c.kind||null,note:c.note||null,price:revealed()||(c.priceAt!=null&&nowR()>=c.priceAt)?c.price||null:null,text:c.text||null,title:c.title||null});
   const all=entries(D.host.clues);
   u['pub/clues']=Object.fromEntries(all.filter(([,c])=>revealed()||isPub(c)).map(([k,c])=>[k,pick(c)]));
   players().forEach(([i])=>u[`priv/${i}/clues`]=Object.fromEntries(all.filter(([,c])=>c.to?.[i]&&(c.kind==='item'||!isPub(c))).map(([k,c])=>[k,pick(c)])));
   u['pub/ending']=D.pub.showEnd&&(D.pub.round||1)>=(D.pub.rounds||1)?D.host.ending||null:null;
   players().forEach(([i])=>u[`priv/${i}/roles`]=Object.fromEntries(entries(D.host.roles?.[i]).filter(([,b])=>(b.round||0)<=(D.pub.round||1)).map(([k,b])=>[k,{files:b.files||null,round:b.round||0,text:b.text||null}])));
-  u['pub/search']=[...new Set(all.map(x=>x[1].cat).filter(Boolean))].map(name=>{
-    const pool=all.filter(([,c])=>c.cat===name&&free(c)&&nowR()>=(c.drawRound||0)),own={};
-    pool.forEach(([,c])=>{const o=ofP(c);if(o)own[o]=(own[o]||0)+1});
-    return {name,n:pool.length,own};
+  const groups={};
+  all.filter(([,c])=>c.cat&&free(c)&&nowR()>=(c.drawRound||0)).forEach(([,c])=>{
+    const g=groups[c.cat+'|'+subOf(c)]||={cat:c.cat,name:subOf(c),n:0,own:{}}, o=ofP(c);
+    g.n++; if(o)g.own[o]=(g.own[o]||0)+1;
   });
+  const cats=[...new Set(all.map(x=>x[1].cat).filter(Boolean))];
+  u['pub/search']=Object.values(groups); u['pub/bigCats']=cats;
   rounds(D.pub).forEach(n=>{const k='r'+n,c=D.pub.voteCfg?.[k];
     u['pub/voteOpts/'+k]=c?.type==='item'?all.filter(([,x])=>x.cat===c.cat).map(([id,x])=>({full:c.cap>0&&voters(k,id)>=c.cap,id,title:x.title||'',files:filesOf(x).filter(f=>f.d.startsWith('data:image/'))})):null;
   });
@@ -264,6 +268,7 @@ const voters=(k,id)=>players().filter(([i])=>D.priv[i]?.ivote?.[k]?.[id]).length
 // 主持人端依序處理蒐證要求
 async function serve(){
   if(busy||!['pub','priv','host','req'].every(k=>ready.has(k))) return;
+  if(!synced){synced=true;sync().catch(fail)}
   const [i,q]=entries(D.req)[0]||[];
   if(!q) return;
   busy=true;
@@ -275,10 +280,11 @@ async function serve(){
     try{await update(G(),u);await sync()}catch(e){busy=false;return fail(e)}
     busy=false;return serve();
   }
-  const pool=entries(D.host.clues).filter(([,c])=>catsOf(r).includes(q.cat)&&c.cat===q.cat&&free(c)&&ofP(c)!==i&&!m.picked?.[r]?.[ofP(c)]&&nowR()>=(c.drawRound||0));
+  const pool=entries(D.host.clues).filter(([,c])=>catsOf(r).includes(q.cat)&&c.cat===q.cat&&subOf(c)===q.sub&&!Object.values(m.subs?.[r]||{}).includes(q.cat+'|'+q.sub)&&free(c)&&ofP(c)!==i&&!m.picked?.[r]?.[ofP(c)]&&nowR()>=(c.drawRound||0));
   if(P.searchOn&&(m.used?.[r]||0)<(P.quota?.[r]||0)&&pool.length){
     const [id,c]=pool[Math.floor(Math.random()*pool.length)];
     if(ofP(c))u[`priv/${i}/picked/${r}/${ofP(c)}`]=true;
+    u[`priv/${i}/subs/${r}`]=[...Object.values(m.subs?.[r]||{}),q.cat+'|'+q.sub];
     const hidden=!q.open&&(m.hidden||0)<(P.hideMax||0);
     u[`host/clues/${id}/to/${i}`]=true;u[`host/clues/${id}/drawn/${i}`]=true;
     if(!hidden)u[`host/clues/${id}/drawnPub`]=true;
@@ -337,7 +343,7 @@ const acts={
  ivote:async id=>{if(!confirm('確定投這一項？'))return;try{await set(G('req/'+pid),{vote:id})}catch(e){fail(e)}},
  clearVotes:()=>{if(!confirm('清空所有投票紀錄與結果？'))return;const u={'pub/voteResult':null,req:null};players().forEach(([i])=>{u[`priv/${i}/vote`]=u[`priv/${i}/ivote`]=u[`priv/${i}/msg`]=null});update(G(),u).then(sync).catch(fail)},
  clearSearch:()=>{if(!confirm('清空蒐證次數，並收回抽到的線索？'))return;const u={req:null};
-  players().forEach(([i])=>{u[`priv/${i}/picked`]=u[`priv/${i}/used`]=u[`priv/${i}/hidden`]=u[`priv/${i}/msg`]=null});
+  players().forEach(([i])=>{u[`priv/${i}/subs`]=u[`priv/${i}/picked`]=u[`priv/${i}/used`]=u[`priv/${i}/hidden`]=u[`priv/${i}/msg`]=null});
   entries(D.host.clues).forEach(([id,c])=>{const p=`host/clues/${id}/`;Object.keys(c.drawn||{}).forEach(i=>u[p+'to/'+i]=null);if(c.drawnPub)u[p+'pub']=u[p+'drawnPub']=null;if(c.drawn)u[p+'drawn']=null});
   update(G(),u).then(sync).catch(fail)},
  delRound:async n=>{
@@ -359,7 +365,7 @@ const acts={
  rmFile:a=>{const [p,j]=a.split('|');setFiles(p,filesOf(p==='@e'?editing:at(p.replace(/\/files$/,''))).filter((_,n)=>n!=j))},
  toggleCat:async a=>{const k=a.indexOf('|'),n=a.slice(0,k),c=a.slice(k+1),l=catsOf('r'+n);await save('pub/searchCats/r'+n,l.includes(c)?l.filter(x=>x!==c):[...l,c]);sync()},
  pick:c=>{picking=c;render()},
- draw:async open=>{const cat=picking;picking='';try{await set(G('req/'+pid),{cat,open:!!open})}catch(e){fail(e)}render()},
+ draw:async open=>{const [cat,sub]=picking.split('|');picking='';try{await set(G('req/'+pid),{cat,sub,open:!!open})}catch(e){fail(e)}render()},
  vote:async i=>{if(!confirm('確定投給 '+D.pub.players[i].name+'？送出後不能改'))return;try{await set(G(`priv/${pid}/vote/r${D.pub.round||1}`),i)}catch(e){fail(e)}},
  showVote:()=>{const r='r'+(D.pub.round||1),n={};players().forEach(([i])=>{const v=D.priv[i]?.vote?.[r];if(v)n[v]=(n[v]||0)+1});const item=D.pub.voteCfg?.[r]?.type==='item',out={};
   if(item)Object.values(D.pub.voteOpts?.[r]||{}).forEach((o,j)=>out[`${j+1}. ${o.title.replace(/[.#$\/\[\]]/g,' ')}`.replace('. ','、')]=voters(r,o.id));
@@ -408,7 +414,7 @@ function video(url){
   v.controls=true;v.allowFullscreen=true;v.style.cssText='width:100%;height:70vh;margin-top:70px;border:0';
   z.querySelector('button').onclick=()=>z.remove();z.append(v);document.body.append(z);
 }
-function openClue(c){editing=c;['et','ec','ex','ep','en'].forEach(k=>delete drafts[k]);render()}
+function openClue(c){editing=c;['et','ec','es','ex','ep','en'].forEach(k=>delete drafts[k]);render()}
 function zoom(src){
   const z=document.createElement('div');z.id='zoom';
   z.innerHTML='<button>關閉</button><img alt="">';
