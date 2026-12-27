@@ -26,6 +26,13 @@ button{cursor:pointer;margin:3px 3px 3px 0}
 nav{position:fixed;bottom:0;left:0;right:0;display:flex;overflow-x:auto;background:var(--card);padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
 nav button{flex:1 0 auto;font-size:14px}
 label{display:inline-block;margin-right:10px}
+.cover{margin:8px auto}
+.story{background:var(--card);border-radius:8px;padding:12px}
+.me{text-align:center;font-size:21px;color:var(--acc);margin:10px}
+.pen{float:right}
+#zoom{position:fixed;inset:0;background:#000e;overflow:auto;z-index:9}
+#zoom img{width:100%;max-width:none;margin:60px 0;border-radius:0}
+#zoom button{position:fixed;top:12px;right:12px}
 </style>
 </head>
 <body>
@@ -38,24 +45,19 @@ addEventListener('unhandledrejection',e=>showErr(e.reason?.message||e.reason));
 setTimeout(()=>{const a=document.getElementById('app');if(a.textContent==='載入中…')showErr('連線逾時，請檢查 firebaseConfig（特別是 databaseURL）是否正確')},10000);
 </script>
 <script type="module">
+import {firebaseConfig} from "./config.js";
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInAnonymously,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {getDatabase,ref,get,set,update,push,onValue} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
-// ▼▼▼ 換成你自己的 Firebase 設定 ▼▼▼
-const firebaseConfig = {
-  apiKey: "AIzaSyD8v5Vot-2gqv12seBLAcbNoMhVzu2kWqA",
-  authDomain: "larp-3a8ce.firebaseapp.com",
-  databaseURL: "https://larp-3a8ce-default-rtdb.asia-southeast1.firebasedatabase.app/",
-  projectId: "larp-3a8ce",
-  storageBucket: "larp-3a8ce.firebasestorage.app",
-  messagingSenderId: "973811592612",
-  appId: "1:973811592612:web:4110ba759642dd8216a531",
-  measurementId: "G-LCH7XDDRNK"
-};
-// ▲▲▲
 const fb=initializeApp(firebaseConfig), auth=getAuth(fb), db=getDatabase(fb);
 const app=document.getElementById('app');
+const gid=(new URLSearchParams(location.search).get('game')||'').replace(/[^A-Z0-9]/gi,'');
+const G=p=>ref(db,'games/'+gid+(p?'/'+p:''));
+const gameUrl=id=>location.origin+location.pathname+'?game='+id;
+let editing=null,games={};
+const cn=n=>{const d='零一二三四五六七八九';return n<10?d[n]:(n<20?'':d[n/10|0])+'十'+(n%10?d[n%10]:'')};
+const roundName=(P,n)=>(P.useNames&&P.roundNames?.['r'+n])||`第${cn(n)}輪`;
 let uid,isHost=false,pid,tab='pubc',D={pub:{},priv:{},host:{},owner:{},codes:{}};
 let drafts={},opened=new Set(),filter={q:'',cat:'',st:''},composing=false,down=false,pending=false;
 
@@ -76,16 +78,23 @@ onAuthStateChanged(auth,async u=>{
   if(!u) return signInAnonymously(auth).catch(e=>app.textContent='無法連線：'+e.message);
   uid=u.uid;
   isHost=!u.isAnonymous && (await get(ref(db,'admins/'+uid))).exists();
+  if(!gid){
+    if(isHost){onValue(ref(db,'index'),x=>{games=x.val()||{};lobby()});return}
+    app.innerHTML=`<h1>劇本殺</h1><div class="card">請使用主持人提供的遊戲連結進入。</div>${btn('login','主持人登入')}${u.isAnonymous?'':btn('claim','設為主持人','','main')+btn('logout','登出')}`;return;
+  }
   if(isHost){ tab='admin'; ['pub','priv','host','owner','codes'].forEach(k=>listen(k,k)); return; }
-  const b=(await get(ref(db,'bind/'+uid))).val();
-  if(b && (await get(ref(db,'owner/'+b.pid))).val()===uid) return join(b.pid);
+  const b=(await get(G('bind/'+uid))).val();
+  if(b && (await get(G('owner/'+b.pid))).val()===uid) return join(b.pid);
   app.innerHTML=`<h1>入場</h1><div class="card"><input class="wide" id="code" placeholder="輸入你的邀請碼" autocapitalize="characters">${btn('bind','進入遊戲','','main')}</div>${btn('login','主持人登入')}${u.isAnonymous?'':`${btn('claim','設為主持人','','main')}${btn('logout','登出')}`}`;
 });
-function listen(path,key){ onValue(ref(db,path),s=>{D[key]=s.val()||{};render()}); }
+function lobby(){
+  app.innerHTML=`<h1>我的遊戲</h1>${btn('newGame','建立新遊戲','','main')}${entries(games).map(([id,g])=>`<div class="card"><h3>${esc(g.title||'未命名劇本')}</h3><a href="?game=${esc(id)}" style="color:var(--acc)">進入管理</a></div>`).join('')}${btn('logout','登出')}`;
+}
+function listen(path,key){ onValue(G(path),s=>{D[key]=s.val()||{};render()}); }
 function join(p){
   pid=p; listen('pub','pub');
-  onValue(ref(db,'priv/'+pid),s=>{D.priv={[pid]:s.val()||{}};render()},()=>{});
-  onValue(ref(db,'owner/'+pid),s=>{if(s.val()!==uid) location.reload()});
+  onValue(G('priv/'+pid),s=>{D.priv={[pid]:s.val()||{}};render()},()=>{});
+  onValue(G('owner/'+pid),s=>{if(s.val()!==uid) location.reload()});
 }
 
 function render(){
@@ -95,30 +104,40 @@ function render(){
   const P=D.pub, last=(P.round||1)>=(P.rounds||1), mine=D.priv[pid]||{};
   document.documentElement.dataset.theme=P.theme||'';
   document.title=P.title||'劇本殺';
-  const tabs=[['pubc','公開線索'],isHost?['hostc','主持人線索']:['privc','私人線索']];
+  const tabs=[['role','身分背景'],['pubc','公開線索'],isHost?['hostc','主持人線索']:['privc','私人線索']];
   if(isHost||P.showScore) tabs.push(['score',P.scoreName||'目前分數']);
-  tabs.push(['qa','作答']);
+  if(isHost||P.showQa) tabs.push(['qa','作答']);
   if(isHost) tabs.push(['ans','參加者答案']);
   if(isHost||(P.showEnd&&last)||mine.res) tabs.push(['end','結局']);
   if(isHost) tabs.push(['admin','管理']);
   if(!tabs.some(t=>t[0]===tab)) tab='pubc';
-  app.innerHTML=`${img(P.cover)}<h1>${esc(P.title||'未命名劇本')}</h1>
-  <div style="text-align:center">第 ${P.round||1} / ${P.rounds||1} 輪${isHost?'<br>'+btn('round','上一輪',-1)+btn('round','下一輪',1,'main')+btn('addRound','新增輪次'):`<br><small>你是 ${esc(P.players?.[pid]?.name)}</small>`}</div>
-  <div class="story text">${esc(P.story)}</div>${views[tab](P,mine,last)}
+  app.innerHTML=`${img(P.cover).replace('<img ','<img class="cover" ')}<h1>${esc(P.title||'未命名劇本')}</h1>
+  <div style="text-align:center">${esc(roundName(P,P.round||1))}（共 ${P.rounds||1} 輪）${isHost?'<br>'+btn('round','上一輪',-1)+btn('round','下一輪',1,'main')+btn('addRound','新增輪次'):''}</div>${isHost?'':`<div class="me">我是 <b>${esc(P.players?.[pid]?.name)}</b></div>`}
+  ${P.story?`<div class="story text">${esc(P.story)}</div>`:''}${views[tab](P,mine,last)}
   <nav>${tabs.map(t=>btn('tab',t[1],t[0],tab===t[0]?'on':'')).join('')}</nav>`;
   app.querySelectorAll('[data-k]').forEach(e=>{
     if(e.dataset.k in drafts) e.value=drafts[e.dataset.k];
     if(e.dataset.k===k){e.focus({preventScroll:true}); if(pos!=null) e.setSelectionRange(pos,pos)}
   });
 }
-const clueList=o=>entries(o).map(([,c])=>block(c,c.title)).join('')||'<p><small>目前還沒有線索</small></p>';
+const clueList=o=>entries(o).map(([,c])=>block(c,(c.cat?`[${c.cat}] `:'')+(c.title||''))).join('')||'<p><small>目前還沒有線索</small></p>';
 
 const views={
  pubc:P=>clueList(P.clues),
  privc:(P,m)=>clueList(m.clues),
- hostc(P){
+ role(P,m){
+  if(isHost) return players().map(([i,x])=>{const r=D.priv[i]?.role||{};return `<div class="card"><h3>${esc(x.name)} 的劇本</h3>${field(`priv/${i}/role/t`,r.t,'角色劇本',1)}${upload(`priv/${i}/role/img`,r.img)}</div>`}).join('');
+  return block(m.role,'我的劇本')||'<p><small>主持人尚未發放劇本</small></p>';
+ },
+ hostc(){
   const all=entries(D.host.clues), cats=[...new Set(all.map(x=>x[1].cat).filter(Boolean))];
   const opt=(v,l,cur)=>`<option value="${esc(v)}" ${v===cur?'selected':''}>${esc(l)}</option>`;
+  const box=(k,v,l)=>`<label><input type="checkbox" data-e="${k}" ${v?'checked':''}> ${esc(l)}</label>`;
+  const form=()=>`<div class="card"><input class="wide" data-e="title" data-k="et" placeholder="線索標題" value="${esc(editing.title)}">
+   <input class="wide" data-e="cat" data-k="ec" list="cats" placeholder="分類(可選既有或輸入新的)" value="${esc(editing.cat)}"><datalist id="cats">${cats.map(c=>opt(c,c)).join('')}</datalist>
+   <textarea data-e="text" data-k="ex" placeholder="線索內容">${esc(editing.text)}</textarea>${upload('@e',editing.img)}
+   <div>${box('pub',editing.pub,'公開給所有人')}</div><div>私下發給：${players().map(([i,x])=>box('to:'+i,editing.to?.[i],x.name)).join('')}</div>
+   ${btn('saveClue','存檔並發送','','main')}${btn('cancel','取消')}</div>`;
   const list=all.filter(([,c])=>{
     const used=c.pub||Object.keys(c.to||{}).length;
     return (!filter.cat||c.cat===filter.cat) && (!filter.st||(filter.st==='used')===!!used) && `${c.title||''} ${c.text||''} ${c.cat||''}`.includes(filter.q);
@@ -126,17 +145,16 @@ const views={
   return `<div class="card"><input class="wide" data-filter="q" data-k="fq" placeholder="搜尋線索(打完按 Enter)" value="${esc(filter.q)}">
    <select data-filter="cat">${opt('','全部分類',filter.cat)}${cats.map(c=>opt(c,c,filter.cat)).join('')}</select>
    <select data-filter="st">${opt('','全部狀態',filter.st)}${opt('used','已分配',filter.st)}${opt('free','未分配',filter.st)}</select>
-   ${btn('newClue','新增線索','','main')}</div>`+list.map(([id,c])=>{
-    const p=`host/clues/${id}`, who=players().filter(([i])=>c.to?.[i]).map(x=>x[1].name);
+   ${btn('newClue','新增線索','','main')}</div>${editing&&!D.host.clues?.[editing.id]?form():''}`+list.map(([id,c])=>{
+    if(editing?.id===id) return form();
+    const who=players().filter(([i])=>c.to?.[i]).map(x=>x[1].name);
     const status=[c.pub&&'已公開',who.length&&'已發給 '+who.join('、')].filter(Boolean).join('／')||'未分配';
-    return `<details class="card" data-id="${id}" ${opened.has(id)?'open':''}><summary>[${esc(c.cat||'未分類')}] ${esc(c.title||'(無標題)')}<br><small>${esc(status)}</small></summary>
-    ${field(p+'/title',c.title,'線索標題')}${field(p+'/cat',c.cat,'分類(例：物證、人物)')}${field(p+'/text',c.text,'線索內容',1)}${upload(p+'/img',c.img)}
-    <div>${check(p+'/pub',c.pub,'公開給所有人')}</div><div>私下發給：${players().map(([i,x])=>check(`${p}/to/${i}`,c.to?.[i],x.name)).join('')}</div>${btn('delClue','刪除線索',id)}</details>`}).join('');
+    return `<div class="card"><button class="pen" data-act="editClue" data-arg="${id}" aria-label="編輯">✏️</button><h3>[${esc(c.cat||'未分類')}] ${esc(c.title||'(無標題)')}</h3><small>${esc(status)}</small><div class="text">${esc(c.text)}</div>${img(c.img)}${btn('delClue','刪除',id)}</div>`}).join('');
  },
  score:P=>(isHost?`<div class="card">${check('pub/showScore',P.showScore,'讓玩家看到此頁籤')}${field('pub/scoreName',P.scoreName,'頁籤名稱(預設：目前分數)')}</div>`:'')+
   players().map(([i,x])=>`<div class="card">${esc(x.name)}：${isHost?`<input type="number" data-path="pub/scores/${i}" data-k="s${i}" value="${P.scores?.[i]||0}">`:`<b>${Number(P.scores?.[i])||0}</b>`}</div>`).join(''),
  qa(P,m){
-  if(isHost) return players().map(([i,x])=>{const q=D.priv[i]?.q||{};return `<div class="card"><h3>給 ${esc(x.name)} 的題目</h3>${field(`priv/${i}/q/t`,q.t,'題目內容',1)}${upload(`priv/${i}/q/img`,q.img)}</div>`}).join('');
+  if(isHost) return `<div class="card">${check('pub/showQa',P.showQa,'開放玩家作答')}</div>`+players().map(([i,x])=>{const q=D.priv[i]?.q||{};return `<div class="card"><h3>給 ${esc(x.name)} 的題目</h3>${field(`priv/${i}/q/t`,q.t,'題目內容',1)}${upload(`priv/${i}/q/img`,q.img)}</div>`}).join('');
   if(!m.q) return '<p><small>主持人尚未出題</small></p>';
   return block(m.q,'你的題目')+(m.ans?block(m.ans,'你的答案(已送出)'):`<textarea data-k="ans" placeholder="在這裡作答"></textarea>${btn('submit','送出答案','','main')}`);
  },
@@ -145,26 +163,29 @@ const views={
   if(isHost){const e=D.host.ending||{};return `<div class="card">${field('host/ending/t',e.t,'公開結局內容',1)}${upload('host/ending/img',e.img)}<div>${last?check('pub/showEnd',P.showEnd,'公開結局'):'<small>推進到最後一輪後才能公開</small>'}</div></div>`}
   return (P.showEnd&&last?block(P.ending,'結局'):'')+block(m.res,'主持人給你的回覆');
  },
- admin:P=>`<div class="card"><h3>劇本設定</h3>${field('pub/title',P.title,'標題')}${field('pub/story',P.story,'故事背景',1)}封面${upload('pub/cover',P.cover)}
+ admin:P=>`<div class="card">遊戲連結<br><small>${esc(gameUrl(gid))}</small><br>${btn('copy','複製連結')}<a href="${location.pathname}" style="color:var(--acc)">回遊戲列表</a></div>
+  <div class="card">${check('pub/useNames',P.useNames,'自訂輪次名稱')}${P.useNames?Array.from({length:P.rounds||1},(_,j)=>field(`pub/roundNames/r${j+1}`,P.roundNames?.['r'+(j+1)],`第${cn(j+1)}輪的名稱`)).join(''):''}</div>
+  <div class="card"><h3>劇本設定</h3>${field('pub/title',P.title,'標題')}${field('pub/story',P.story,'故事背景',1)}封面${upload('pub/cover',P.cover)}
   <div>主題：${[['','夜藍'],['blood','血紅'],['forest','墨綠'],['paper','舊紙']].map(t=>btn('theme',t[1],t[0],(P.theme||'')===t[0]?'on':'')).join('')}</div></div>
   <div class="card"><h3>人員</h3>人數 <input type="number" id="num" data-k="num" min="1" max="30" value="${players().length||6}">${btn('count','套用人數')}
   ${players().map(([i,x])=>{const code=entries(D.codes).find(c=>c[1]===i)?.[0];return `<div class="card">${field(`pub/players/${i}/name`,x.name,'名字')}邀請碼 <b>${esc(code)}</b> ${D.owner[i]?'已綁定 '+btn('unbind','解除綁定',i):'<small>未綁定</small>'}</div>`}).join('')}</div>
-  ${btn('reset','清空資料，開新一場')}${btn('logout','登出')}`
+  ${btn('delGame','刪除此遊戲')}${btn('logout','登出')}`
 };
 
 // 把主持人資料同步成玩家可讀的副本
 function sync(){
-  const u={}, pick=c=>({img:c.img||null,text:c.text||null,title:c.title||null});
+  const u={}, pick=c=>({cat:c.cat||null,img:c.img||null,text:c.text||null,title:c.title||null});
   const all=entries(D.host.clues);
   u['pub/clues']=Object.fromEntries(all.filter(([,c])=>c.pub).map(([k,c])=>[k,pick(c)]));
   players().forEach(([i])=>u[`priv/${i}/clues`]=Object.fromEntries(all.filter(([,c])=>c.to?.[i]).map(([k,c])=>[k,pick(c)])));
   u['pub/ending']=D.pub.showEnd&&(D.pub.round||1)>=(D.pub.rounds||1)?D.host.ending||null:null;
-  return update(ref(db),u);
+  return update(G(),u);
 }
 const fail=e=>alert('儲存失敗：'+e.message);
 async function save(path,v){
   try{
-    await set(ref(db,path),v);
+    await set(G(path),v);
+    if(path==='pub/title') await set(ref(db,'index/'+gid),{title:v||''});
     if(/^host\/(clues|ending)|showEnd/.test(path)) await sync();
   }catch(e){fail(e)}
 }
@@ -181,9 +202,9 @@ const acts={
  bind:async()=>{
   const code=document.getElementById('code').value.trim().toUpperCase();
   if(!/^[A-Z0-9]{6}$/.test(code)) return alert('邀請碼是 6 碼英數字');
-  const p=(await get(ref(db,'codes/'+code))).val();
+  const p=(await get(G('codes/'+code))).val();
   if(!p) return alert('查無此邀請碼');
-  try{await update(ref(db),{['bind/'+uid]:{code,pid:p},['owner/'+p]:uid});join(p)}
+  try{await update(G(),{['bind/'+uid]:{code,pid:p},['owner/'+p]:uid});join(p)}
   catch{alert('此邀請碼已綁定其他裝置，請找主持人解綁')}
  },
  round:async d=>{const n=Math.min(Math.max((D.pub.round||1)+ +d,1),D.pub.rounds||1);await save('pub/round',n);sync()},
@@ -195,30 +216,47 @@ const acts={
   list.slice(n).forEach(([i])=>{['pub/players/','pub/scores/','priv/','owner/','host/res/'].forEach(p=>u[p+i]=null);
     entries(D.codes).forEach(([c,v])=>{if(v===i)u['codes/'+c]=null});
     entries(D.host.clues).forEach(([c])=>u[`host/clues/${c}/to/${i}`]=null)});
-  for(let j=list.length;j<n;j++){const i=push(ref(db,'pub/players')).key;u['pub/players/'+i]={n:Date.now()+j,name:'玩家'+(j+1)};u['codes/'+newCode()]=i}
-  delete drafts.num; update(ref(db),u).catch(fail);
+  for(let j=list.length;j<n;j++){const i=push(G('pub/players')).key;u['pub/players/'+i]={n:Date.now()+j,name:'玩家'+(j+1)};u['codes/'+newCode()]=i}
+  delete drafts.num; update(G(),u).catch(fail);
  },
  unbind:i=>confirm('解除這位玩家的裝置綁定？')&&save('owner/'+i,null),
- newClue:()=>{const id=push(ref(db,'host/clues')).key;opened.add(id);delete drafts.fq;filter={q:'',cat:'',st:''};save('host/clues/'+id,{title:'新線索'})},
+ newClue:()=>openClue({id:push(G('host/clues')).key}),
+ editClue:id=>openClue({id,...D.host.clues[id],to:{...D.host.clues[id].to}}),
+ cancel:()=>{editing=null;render()},
+ saveClue:()=>{
+  const {id,...c}=editing;
+  if(!c.title?.trim()) return alert('請輸入線索標題');
+  editing=null;save('host/clues/'+id,c);render();
+ },
+ copy:()=>navigator.clipboard.writeText(gameUrl(gid)).then(()=>alert('已複製')),
+ newGame:async()=>{const id=newCode();await set(ref(db,'index/'+id),{title:''});location.href=gameUrl(id)},
  delClue:id=>confirm('刪除此線索？玩家端也會移除')&&save('host/clues/'+id,null),
- clear:p=>save(p,null),
+ clear:p=>{if(p==='@e'){editing.img=null;render()}else save(p,null)},
  submit:async()=>{
   const t=(drafts.ans||'').trim();
   if(!t) return alert('請先填寫答案');
   if(!confirm('確認送出？送出後無法修改答案。')) return;
-  try{await set(ref(db,`priv/${pid}/ans`),{t,at:Date.now()});delete drafts.ans}catch(e){fail(e)}
+  try{await set(G(`priv/${pid}/ans`),{t,at:Date.now()});delete drafts.ans}catch(e){fail(e)}
  },
  reply:i=>{const r=D.host.res?.[i];if(!r)return alert('請先填寫回覆內容');save(`priv/${i}/res`,r)},
  reopen:i=>confirm('清除這位玩家的答案，讓他重新作答？')&&save(`priv/${i}/ans`,null),
- reset:()=>{
-  if(!confirm('會刪除本場所有人員、線索、答案與結局，確定？')||!confirm('再確認一次，刪除後無法復原'))return;
-  opened.clear();drafts={};
-  update(ref(db),{pub:{theme:D.pub.theme||null},priv:null,host:null,owner:null,codes:null,bind:null}).catch(fail);
+ delGame:async()=>{
+  if(!confirm('會刪除這場遊戲的所有資料，確定？')||!confirm('再確認一次，刪除後無法復原'))return;
+  try{await set(G(),null);await set(ref(db,'index/'+gid),null);location.href=location.pathname}catch(e){fail(e)}
  }
 };
+function openClue(c){editing=c;['et','ec','ex'].forEach(k=>delete drafts[k]);render()}
+function zoom(src){
+  const z=document.createElement('div');z.id='zoom';
+  z.innerHTML='<button>關閉</button><img alt="">';
+  const m=z.querySelector('img');m.src=src;
+  m.onclick=()=>m.style.width=m.style.width?'':'250%';
+  z.querySelector('button').onclick=()=>z.remove();
+  document.body.append(z);
+}
 
-app.addEventListener('click',e=>{const b=e.target.closest('[data-act]');if(b)acts[b.dataset.act](b.dataset.arg)});
-app.addEventListener('input',e=>{if(e.target.dataset.k)drafts[e.target.dataset.k]=e.target.value});
+app.addEventListener('click',e=>{if(e.target.tagName==='IMG') return zoom(e.target.src);const b=e.target.closest('[data-act]');if(b)acts[b.dataset.act](b.dataset.arg)});
+app.addEventListener('input',e=>{if(editing&&e.target.dataset.e&&e.target.type!=='checkbox')editing[e.target.dataset.e]=e.target.value;if(e.target.dataset.k)drafts[e.target.dataset.k]=e.target.value});
 app.addEventListener('compositionstart',()=>composing=true);
 app.addEventListener('compositionend',()=>{composing=false;if(pending)setTimeout(render)});
 // 按下按鈕期間先不重畫，避免第一下點擊失效
@@ -227,13 +265,17 @@ addEventListener('pointerdown',()=>down=true);
 app.addEventListener('toggle',e=>{const id=e.target.dataset.id;if(id)e.target.open?opened.add(id):opened.delete(id)},true);
 app.addEventListener('change',async e=>{
   const t=e.target,d=t.dataset;
-  if(d.filter){filter[d.filter]=t.value;render()}
+  if(d.e){
+    if(editing&&t.type==='checkbox'){const [k,i]=d.e.split(':');if(i){editing.to={...editing.to,[i]:t.checked||null}}else editing[k]=t.checked||null}
+  }
+  else if(d.filter){filter[d.filter]=t.value;render()}
   else if(d.path){delete drafts[d.k];save(d.path,t.type==='checkbox'?t.checked||null:t.type==='number'?Number(t.value):t.value)}
   else if(d.img&&t.files[0]){
     try{ // 壓縮圖片後直接存進資料庫，不需要 Storage
-      const b=await createImageBitmap(t.files[0]),r=Math.min(1,1000/Math.max(b.width,b.height)),c=document.createElement('canvas');
+      const b=await createImageBitmap(t.files[0]),r=Math.min(1,1600/Math.max(b.width,b.height)),c=document.createElement('canvas');
       c.width=b.width*r;c.height=b.height*r;c.getContext('2d').drawImage(b,0,0,c.width,c.height);
-      save(d.img,c.toDataURL('image/jpeg',.7));
+      const url=c.toDataURL('image/jpeg',.75);
+      if(d.img!=='@e') save(d.img,url); else if(editing){editing.img=url;render()}
     }catch{alert('無法讀取這張圖片，請改用 JPG 或 PNG')}
   }
 });
