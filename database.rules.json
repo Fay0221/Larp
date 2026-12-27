@@ -1,0 +1,21 @@
+{
+  "rules": {
+    ".read": "auth != null && root.child('admins/'+auth.uid).val() === true",
+    ".write": "auth != null && root.child('admins/'+auth.uid).val() === true",
+    "admins": { "$uid": { ".read": "auth.uid === $uid", ".write": false } },
+    "codes": { "$code": { ".read": "auth != null" } },
+    "bind": { "$uid": {
+      ".read": "auth.uid === $uid",
+      ".write": "auth.uid === $uid && (!newData.exists() || root.child('codes/'+newData.child('code').val()).val() === newData.child('pid').val())"
+    } },
+    "owner": { "$pid": {
+      ".read": "auth != null",
+      ".write": "!data.exists() && newData.val() === auth.uid && newData.parent().parent().child('bind').child(auth.uid).child('pid').val() === $pid"
+    } },
+    "pub": { ".read": "auth != null && root.child('bind/'+auth.uid+'/pid').exists() && root.child('owner/'+root.child('bind/'+auth.uid+'/pid').val()).val() === auth.uid" },
+    "priv": { "$pid": {
+      ".read": "auth != null && root.child('owner/'+$pid).val() === auth.uid",
+      "ans": { ".write": "!data.exists() && newData.child('t').isString() && root.child('owner/'+$pid).val() === auth.uid" }
+    } }
+  }
+}
