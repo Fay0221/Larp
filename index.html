@@ -37,11 +37,11 @@ import {getDatabase,ref,get,set,update,push,onValue} from "https://www.gstatic.c
 
 // ▼▼▼ 換成你自己的 Firebase 設定 ▼▼▼
 const firebaseConfig = {
-  apiKey: "AIzaSyD8v5Vot-2gqv12seBLAcbNoMhVzu2kWqA",
-  authDomain: "larp-3a8ce.firebaseapp.com",
-  databaseURL: "https://larp-3a8ce-default-rtdb.asia-southeast1.firebasedatabase.app/",
-  projectId: "larp-3a8ce",
-  appId: "1:973811592612:web:4110ba759642dd8216a531"
+  apiKey: "貼上",
+  authDomain: "貼上",
+  databaseURL: "貼上",
+  projectId: "貼上",
+  appId: "貼上"
 };
 // ▲▲▲
 const fb=initializeApp(firebaseConfig), auth=getAuth(fb), db=getDatabase(fb);
@@ -69,7 +69,7 @@ onAuthStateChanged(auth,async u=>{
   if(isHost){ tab='admin'; ['pub','priv','host','owner','codes'].forEach(k=>listen(k,k)); return; }
   const b=(await get(ref(db,'bind/'+uid))).val();
   if(b && (await get(ref(db,'owner/'+b.pid))).val()===uid) return join(b.pid);
-  app.innerHTML=`<h1>入場</h1><div class="card"><input class="wide" id="code" placeholder="輸入你的邀請碼" autocapitalize="characters">${btn('bind','進入遊戲','','main')}</div>${btn('login','主持人登入')}${u.isAnonymous?'':`<small>此帳號不是主持人，UID：${esc(uid)}</small>`}`;
+  app.innerHTML=`<h1>入場</h1><div class="card"><input class="wide" id="code" placeholder="輸入你的邀請碼" autocapitalize="characters">${btn('bind','進入遊戲','','main')}</div>${btn('login','主持人登入')}${u.isAnonymous?'':`${btn('claim','設為主持人','','main')}${btn('logout','登出')}`}`;
 });
 function listen(path,key){ onValue(ref(db,path),s=>{D[key]=s.val()||{};render()}); }
 function join(p){
@@ -166,6 +166,7 @@ function newCode(){
 const acts={
  tab:a=>{tab=a;render();scrollTo(0,0)},
  login:async()=>{const e=prompt('主持人 Email'),p=e&&prompt('密碼');if(!p)return;try{await signInWithEmailAndPassword(auth,e,p);location.reload()}catch{alert('登入失敗')}},
+ claim:async()=>{try{await set(ref(db,'admins/'+uid),true);location.reload()}catch{alert('無法設定：已經有主持人，或資料庫規則尚未更新')}},
  logout:async()=>{await signOut(auth);location.reload()},
  bind:async()=>{
   const code=document.getElementById('code').value.trim().toUpperCase();
