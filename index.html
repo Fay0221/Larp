@@ -534,7 +534,7 @@ app.addEventListener('change',async e=>{
   else if(d.own!=null){save(`host/clues/${d.own}/to`,t.value?{[t.value]:true}:null)}
   else if('note' in d){noteCat=t.value;render()}
   else if(d.e){
-    if(editing&&t.type==='checkbox'){const [k,i]=d.e.split(':');if(i){editing.to={...editing.to,[i]:t.checked||null}}else editing[k]=t.checked||null}
+    if(editing&&t.type==='checkbox'){const [k,i]=d.e.split(':');if(k==='to'){editing.to={...editing.to,[i]:t.checked||null}}else editing[d.e]=t.checked||null}
     if(editing?.roundN&&t.type==='checkbox')render();
     if(editing&&t.tagName==='SELECT'){editing[d.e]=t.value;render()}
   }
