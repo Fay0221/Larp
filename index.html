@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>劇本殺</title>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=LXGW+WenKai+TC&family=Noto+Sans+TC:wght@400;700&display=swap">
 <style>
 :root{--bg:#1d2233;--card:#283047;--ink:#eee9df;--dim:#a3a9bd;--acc:#e0b15a}
 [data-theme=blood]{--bg:#2a1719;--card:#3b2225;--acc:#e8796b}
@@ -36,6 +36,7 @@ label{display:inline-block;margin-right:10px}
 #zoom button{position:fixed;top:12px;right:12px}
 .tag{float:right;font-size:12px;border:1px solid var(--acc);color:var(--acc);border-radius:99px;padding:0 10px;margin-left:6px}
 .center{text-align:center}
+.kai{font-family:"DFKai-SB","BiauKai","標楷體","LXGW WenKai TC",serif;font-size:1.1em}
 </style>
 </head>
 <body>
@@ -87,7 +88,7 @@ const catsOf=r=>Object.values(D.pub.searchCats?.[r]||{});
 const revealed=()=>!!D.pub.revealRounds?.['r'+nowR()];
 const subOf=c=>c.sub||c.cat;
 let synced=false;
-const byRound=o=>entries(o).sort((a,b)=>(a[1].round||0)-(b[1].round||0));
+const byRound=o=>entries(o).sort((a,b)=>(a[1].o??999)-(b[1].o??999)||(a[1].round||0)-(b[1].round||0));
 const btn=(act,label,arg='',cls='')=>`<button class="${cls}" data-act="${act}" data-arg="${esc(arg)}">${esc(label)}</button>`;
 // data-path 欄位：改完(離開欄位)即自動儲存
 const field=(path,v,ph,area)=>area
@@ -152,7 +153,7 @@ function render(){
 }
 function roundInfo(P,r){
   const t=P.roundDesc?.[r], m=P.roundMedia?.[r];
-  return t||m?`<div class="card">${t?`<div class="text">${esc(t)}</div>`:''}${att(m)}${m?.video?btn('video','▶ 播放影片',m.video,'main'):''}</div>`:'';
+  return t||m?`<div class="card">${t?`<div class="text">${fmt(t)}</div>`:''}${att(m)}${m?.video?btn('video','▶ 播放影片',m.video,'main'):''}</div>`:'';
 }
 let pf={r:0,v:''};
 function filtered(o){
@@ -170,14 +171,22 @@ function roundCard(P,n){
   const e=editing, cats=Object.values(P.bigCats||{}), opts=[...cats.map(c=>[c,c])];
   const box=(f,l)=>`<div><label><input type="checkbox" data-e="${f}" ${e[f]?'checked':''}> ${esc(l)}</label></div>`;
   const inp=(f,l,t='text')=>`<div>${l} <input type="${t}" min="0" data-e="${f}" data-k="r_${f}" value="${esc(e[f])}"></div>`;
-  return `<div class="card"><h3>編輯：${esc(roundName(P,n))}</h3>${P.useNames?inp('name','輪次名稱'):''}<textarea data-e="desc" data-k="r_desc" placeholder="輪次說明(大家看得到)">${esc(e.desc)}</textarea><textarea data-e="memo" data-k="r_memo" placeholder="主持人小抄(只有你看得到)">${esc(e.memo)}</textarea>${uploads('@e',e)}${inp('video','影片連結或檔名')}
+  return `<div class="card"><h3>編輯：${esc(roundName(P,n))}</h3>${P.useNames?inp('name','輪次名稱'):''}<textarea data-e="desc" data-k="r_desc" placeholder="輪次說明(大家看得到)">${esc(e.desc)}</textarea>${btn('kai','將選取文字設為標楷體')}<textarea data-e="memo" data-k="r_memo" placeholder="主持人小抄(只有你看得到)">${esc(e.memo)}</textarea>${uploads('@e',e)}${inp('video','影片連結或檔名')}
   ${box('vote','投票環節')}${e.vote?`<div>投票類型 ${sel('data-e="type"',e.type,[['role','角色'],['item','線索/物品']])}</div>${e.type==='item'?`<div>分類 ${sel('data-e="cat"',e.cat,[['','請選擇'],...opts])}</div>${inp('count','本次投票數量(0=全部，隨機抽出)','number')}${inp('per','每人票數','number')}${inp('cap','每項上限(0=無)','number')}`:''}`:''}
   ${box('search','蒐證環節')}${e.search?inp('quota','每人可抽張數','number')+'<small>開放的大分類</small><br>'+cats.map(c=>box('sc:'+c,c)).join(''):''}
   <div>玩家線索預設篩選 ${sel('data-e="defCat"',e.defCat,[['','全部分類'],...opts])}</div>${box('reveal','本輪公開所有劇本與線索')}${btn('saveRound','儲存','','main')}${btn('cancel','取消')}</div>`;
 }
 // 有新劇本的輪次(基本劇本算第一輪)，每輪各自確認
-const readRounds=l=>[...new Set(l.filter(x=>(x[1].round||0)<=nowR()).map(x=>x[1].round||1))].sort((a,b)=>a-b);
+const readRounds=l=>[...new Set(l.filter(x=>!x[1].noAck&&(x[1].round||0)<=nowR()).map(x=>x[1].round||1))].sort((a,b)=>a-b);
 const memoBox=n=>{const t=D.host.roundNotes?.['r'+n];return isHost&&t?`<div class="card"><span class="tag">主持人小抄</span><div class="text">${esc(t)}</div></div>`:''};
+const num=v=>Number(String(v??'').replace(/,/g,''))||0;
+const baseOf=i=>D.pub.scoreMode==='items'?Object.values(D.host.clues||{}).filter(c=>c.kind==='item'&&c.to?.[i]).reduce((t,c)=>t+num(c.price),0):num(D.pub.scores?.[i]);
+function finalOf(i){
+  const x=baseOf(i), f=String(D.host.formula?.[i]||D.host.formulaAll||'x').replace(/[×Ｘ＊]/g,'*').replace(/X/g,'x').replace(/÷/g,'/');
+  if(!/^[\dx+\-*/(). ]+$/.test(f)) return '公式錯誤';
+  try{const v=Function('x','return '+f)(x);return Number.isFinite(v)?Math.round(v*100)/100:'公式錯誤'}catch{return '公式錯誤'}
+}
+const fmt=t=>esc(t).replace(/【楷】([\s\S]*?)【\/楷】/g,'<span class="kai">$1</span>');
 const clueList=o=>entries(o).map(([,c])=>block(c,c.title,[c.cat,c.sub].filter(Boolean).join('／'))).join('')||'<p><small>目前還沒有線索</small></p>';
 
 const views={
@@ -187,9 +196,9 @@ const views={
  role(P,m){
   const show=list=>{const max=Math.max(0,...list.map(x=>x[1].round||0));return (id,b,extra='')=>det(id,(b.round||0)===max,esc(b.round?roundName(P,b.round)+'劇本':'基本劇本'),extra+`<div class="text">${esc(b.text)}</div>${att(b)}`)};
   if(!isHost){const l=byRound(m.roles),f=show(l);return readRounds(l).map(n=>`<div class="card">${esc(roundName(P,n))}劇本：${m.read?.['r'+n]?'✔ 已閱讀':btn('read','我已閱讀','r'+n,'main')}</div>`).join('')+(l.map(([id,b])=>f(id,b)).join('')||'<p><small>主持人尚未發放劇本</small></p>')+entries(P.allRoles).map(([i,a])=>det('all'+i,false,esc(a.name)+' 的完整劇本',byRound(a.blocks).map(([,b])=>`<div class="card"><div class="text">${esc(b.text)}</div>${att(b)}</div>`).join(''))).join('')}
-  const form=()=>`<div class="card">開啟時機 ${sel('data-e="round"',editing.round,[[0,'一律開啟'],...rounds(P).map(n=>[n,roundName(P,n)+'起'])])}<textarea data-e="text" data-k="ex" placeholder="劇本內容">${esc(editing.text)}</textarea>${uploads('@e',editing)}<br>${btn('saveRole','儲存並生效','','main')}${btn('cancel','取消')}</div>`;
+  const form=()=>`<div class="card">開啟時機 ${sel('data-e="round"',editing.round,[[0,'一律開啟'],...rounds(P).map(n=>[n,roundName(P,n)+'起'])])}<textarea data-e="text" data-k="ex" placeholder="劇本內容">${esc(editing.text)}</textarea><div><label><input type="checkbox" data-e="ack" ${editing.ack?'checked':''}> 需要玩家回覆「已閱讀」</label></div>${uploads('@e',editing)}<br>${btn('saveRole','儲存並生效','','main')}${btn('cancel','取消')}</div>`;
   return players().map(([i,x])=>{const l=byRound(D.host.roles?.[i]),f=show(l),mineEdit=editing?.role===i;
-    return det('p'+i,mineEdit,esc(x.name)+' 的劇本'+readRounds(l).map(n=>`<br><small>${esc(roundName(P,n))}：${D.priv[i]?.read?.['r'+n]?'✔ 已閱讀':'未閱讀'}</small>`).join(''),l.map(([id,b])=>editing?.id===id?form():f(id,b,`<button class="pen" data-act="editRole" data-arg="${i}|${id}" aria-label="編輯">✏️</button>${btn('del','刪除',`host/roles/${i}/${id}`)}`)).join('')+(mineEdit&&!D.host.roles?.[i]?.[editing.id]?form():'')+btn('addRole','新增段落',i))}).join('');
+    return det('p'+i,mineEdit,esc(x.name)+' 的劇本'+readRounds(l).map(n=>`<br><small>${esc(roundName(P,n))}：${D.priv[i]?.read?.['r'+n]?'✔ 已閱讀':'未閱讀'}</small>`).join(''),l.map(([id,b])=>editing?.id===id?form():f(id,b,`${btn('moveRole','↑',`${i}|${id}|-1`)}${btn('moveRole','↓',`${i}|${id}|1`)}<button class="pen" data-act="editRole" data-arg="${i}|${id}" aria-label="編輯">✏️</button>${btn('del','刪除',`host/roles/${i}/${id}`)}`)).join('')+(mineEdit&&!D.host.roles?.[i]?.[editing.id]?form():'')+btn('addRole','新增段落',i))}).join('');
  },
  notes(){
   const all=entries(D.host.notes), cats=[...new Set(all.map(x=>x[1].cat).filter(Boolean))];
@@ -198,6 +207,7 @@ const views={
  search(P,m){
   const r='r'+(P.round||1), list=Object.values(P.search||{});
   if(isHost){
+   if(!P.searchRounds?.[r]) return '<p><small>本輪不是蒐證環節(到「管理」的輪次設定)</small></p>';
    const q=P.quota?.[r]||0;
    return `<div class="card"><h3>${esc(roundName(P,nowR()))}蒐證進度</h3>${P.searchRounds?.[r]?'':'<small>本輪不是蒐證輪次(到「管理」的輪次設定)</small>'}<small>蒐證期間請保持此頁面開啟。</small></div>`+players().map(([i,x])=>{const u=D.priv[i]?.used?.[r]||0;return `<div class="card">${esc(x.name)}：已抽 ${u} 張／未抽 ${Math.max(q-u,0)} 張${D.priv[i]?.pending?'（尚未決定是否公開）':''}</div>`}).join('')+list.map(c=>`<small>${esc(c.cat)}／${esc(c.name)}：剩 ${c.n} 條　</small>`).join('');
   }
@@ -250,8 +260,12 @@ const views={
     const status=[isPub(c)&&'已公開',c.pubRound&&!isPub(c)&&roundName(P,c.pubRound)+'公開',who.length&&(c.kind==='item'?'獲得者 ':'已發給 ')+who.join('、'),c.drawRound&&roundName(P,c.drawRound)+'起可抽'].filter(Boolean).join('／')||'未分配';
     return `<div class="card"><button class="pen" data-act="editClue" data-arg="${id}" aria-label="編輯">✏️</button><span class="tag">${esc(c.cat||'未分類')}${c.sub?'／'+esc(c.sub):''}</span><h3>${c.kind==='item'?'🎁 ':''}${esc(c.title||'(無標題)')}</h3><small>${esc(status)}</small><div class="text">${esc(c.text)}</div>${c.price?`<div>價格：${esc(money(c.price))}</div>`:''}<small>${esc(c.note)}</small>${att(c)}${btn('delClue','刪除',id)}</div>`}).join('');
  },
- score:P=>(isHost?`<div class="card">${check('pub/showScore',P.showScore,'讓玩家看到此頁籤')}</div>`:'')+
-  players().map(([i,x])=>`<div class="card">${esc(x.name)}：${isHost?`<input type="number" data-path="pub/scores/${i}" data-k="s${i}" value="${P.scores?.[i]||0}">`:`<b>${money(Number(P.scores?.[i])||0)}</b>${i===pid&&D.priv[pid]?.scoreNote?`<div class="text"><small>${esc(D.priv[pid].scoreNote)}</small></div>`:''}`}${isHost?field(`host/scoreNote/${i}`,D.host.scoreNote?.[i],'備註(公開分數時，該玩家看得到)'):''}</div>`).join(''),
+ score:P=>{
+  const note=t=>t?`<div class="text"><small>${esc(t)}</small></div>`:'';
+  if(!isHost) return players().map(([i,x])=>`<div class="card">${esc(x.name)}：<b>${money(P.finalScores?.[i]??0)}</b>${i===pid?note(D.priv[pid]?.scoreNote):''}</div>`).join('');
+  return `<div class="card">${check('pub/showScore',P.showScore,'讓玩家看到此頁籤')}<div>計算來源 ${sel('data-path="pub/scoreMode"',P.scoreMode,[['manual','自訂數值'],['items','獲得物品的價格總和']])}</div>${field('host/formulaAll',D.host.formulaAll,'全體公式(x＝來源數值)，例：x*0.5')}</div>`+
+  players().map(([i,x])=>`<div class="card"><h3>${esc(x.name)}</h3>${P.scoreMode==='items'?`物品總額 ${money(baseOf(i))}`:`數值 <input type="number" data-path="pub/scores/${i}" data-k="s${i}" value="${P.scores?.[i]||0}">`}${field(`host/formula/${i}`,D.host.formula?.[i],'個人公式(空白＝用全體公式)')}<div>結果：<b>${money(finalOf(i))}</b></div>${field(`host/scoreNote/${i}`,D.host.scoreNote?.[i],'備註(公開分數時，該玩家看得到)')}</div>`).join('');
+ },
  qa(P,m){
   if(isHost) return `<div class="card">${check('pub/showQa',P.showQa,'開放玩家作答')}</div>`+players().map(([i,x])=>{const q=D.priv[i]?.q||{};return `<div class="card"><h3>給 ${esc(x.name)} 的題目</h3>${field(`priv/${i}/q/t`,q.t,'題目內容',1)}${upload(`priv/${i}/q/img`,q.img)}</div>`}).join('');
   if(!m.q) return '<p><small>主持人尚未出題</small></p>';
@@ -290,7 +304,7 @@ function sync(){
   const open=D.pub.showEnd&&nowR()>=(D.pub.rounds||1);
   const endOf=k=>{const e=D.host.endings?.[D.host.chosen?.[k]];return open&&e?{files:e.files||null,text:e.text||null,title:e.title||null}:null};
   if(!old){u['pub/ending']=endOf('all');players().forEach(([i])=>u[`priv/${i}/ending`]=endOf(i))}
-  players().forEach(([i])=>u[`priv/${i}/roles`]=Object.fromEntries(entries(D.host.roles?.[i]).filter(([,b])=>(b.round||0)<=(D.pub.round||1)).map(([k,b])=>[k,{files:b.files||null,round:b.round||0,text:b.text||null}])));
+  players().forEach(([i])=>u[`priv/${i}/roles`]=Object.fromEntries(entries(D.host.roles?.[i]).filter(([,b])=>(b.round||0)<=(D.pub.round||1)).map(([k,b])=>[k,{files:b.files||null,noAck:b.noAck||null,o:b.o??null,round:b.round||0,text:b.text||null}])));
   const groups={};
   all.filter(([,c])=>c.cat&&free(c)&&nowR()>=(c.drawRound||0)).forEach(([,c])=>{
     const g=groups[c.cat+'|'+subOf(c)]||={cat:c.cat,name:subOf(c),n:0,own:{}}, o=ofP(c);
@@ -310,6 +324,7 @@ function sync(){
     u['pub/voteOpts/'+k]=c?.type==='item'?pool.map(([id,x])=>({full:c.cap>0&&voters(k,id)>=c.cap,id,title:x.title||'',files:filesOf(x).filter(f=>f.d.startsWith('data:image/'))})):null;
   });
   players().forEach(([i])=>u[`priv/${i}/scoreNote`]=D.pub.showScore?D.host.scoreNote?.[i]||null:null);
+  u['pub/finalScores']=D.pub.showScore?Object.fromEntries(players().map(([i])=>[i,finalOf(i)])):null;
   u['pub/allRoles']=revealed()?Object.fromEntries(players().map(([i,x])=>[i,{name:x.name,blocks:D.host.roles?.[i]||null}])):null;
   return update(G(),u);
 }
@@ -358,7 +373,7 @@ async function save(path,v){
   try{
     await set(G(path),v);
     if(path==='pub/title') await set(ref(db,'index/'+gid),{title:v||''});
-    if(/^host\/(clues|endings|chosen|roles)|showEnd|searchOn|voteCfg|voteRounds|revealRounds|scoreNote|showScore/.test(path)) await sync();
+    if(/^host\/(clues|endings|chosen|roles)|showEnd|searchOn|voteCfg|voteRounds|revealRounds|scoreNote|showScore|scores|scoreMode|formula/.test(path)) await sync();
   }catch(e){fail(e)}
 }
 function newCode(){
@@ -385,7 +400,7 @@ const acts={
  count:()=>{
   const n=Math.min(Math.max(+document.getElementById('num').value||1,1),30), list=players(), u={};
   if(n<list.length && !confirm('減少人數會刪除後面人員的資料，確定？')) return;
-  list.slice(n).forEach(([i])=>{['pub/players/','pub/scores/','priv/','owner/','host/res/','host/roles/','host/scoreNote/','req/'].forEach(p=>u[p+i]=null);
+  list.slice(n).forEach(([i])=>{['pub/players/','pub/scores/','priv/','owner/','host/res/','host/roles/','host/scoreNote/','host/formula/','req/'].forEach(p=>u[p+i]=null);
     entries(D.codes).forEach(([c,v])=>{if(v===i)u['codes/'+c]=null});
     entries(D.host.clues).forEach(([c])=>u[`host/clues/${c}/to/${i}`]=null)});
   for(let j=list.length;j<n;j++){const i=push(G('pub/players')).key;u['pub/players/'+i]={n:Date.now()+j,name:'玩家'+(j+1)};u['codes/'+newCode()]=i}
@@ -394,9 +409,12 @@ const acts={
  unbind:i=>confirm('解除這位玩家的裝置綁定？')&&save('owner/'+i,null),
  newClue:()=>openClue({id:push(G('host/clues')).key}),
  editClue:id=>{const c=D.host.clues[id];openClue({...c,id,img:null,files:filesOf(c),to:{...c.to},owner:Object.keys(c.to||{})[0]})},
-  addRole:i=>openClue({role:i,id:push(G('host/roles')).key,round:0,text:'',files:[]}),
- editRole:a=>{const [i,id]=a.split('|'),b=D.host.roles[i][id];folds[id]=true;openClue({...b,role:i,id,files:filesOf(b)})},
- saveRole:()=>{const {role,id,...b}=editing;b.round=Number(b.round)||0;editing=null;save(`host/roles/${role}/${id}`,b);save(`priv/${role}/read/r${b.round||1}`,null);render()},
+  addRole:i=>openClue({role:i,id:push(G('host/roles')).key,round:0,text:'',files:[],ack:true}),
+ moveRole:async a=>{const [i,id,d]=a.split('|'),ids=byRound(D.host.roles?.[i]).map(x=>x[0]),j=ids.indexOf(id),k=j+Number(d);
+  if(k<0||k>=ids.length)return;[ids[j],ids[k]]=[ids[k],ids[j]];
+  try{await update(G(),Object.fromEntries(ids.map((x,n)=>[`host/roles/${i}/${x}/o`,n])));await sync()}catch(e){fail(e)}},
+ editRole:a=>{const [i,id]=a.split('|'),b=D.host.roles[i][id];folds[id]=true;openClue({...b,role:i,id,files:filesOf(b),ack:!b.noAck})},
+ saveRole:()=>{const {role,id,...b}=editing;b.round=Number(b.round)||0;b.noAck=b.ack?null:true;delete b.ack;editing=null;save(`host/roles/${role}/${id}`,b);if(!b.noAck)save(`priv/${role}/read/r${b.round||1}`,null);render()},
  video:url=>video(url),
  ivote:async id=>{if(!confirm('確定投這一項？'))return;try{await set(G('req/'+pid),{vote:id})}catch(e){fail(e)}},
  clearVotes:()=>{if(!confirm('清空所有投票紀錄與結果？'))return;const u={'pub/voteResult':null,req:null};players().forEach(([i])=>{u[`priv/${i}/vote`]=u[`priv/${i}/ivote`]=u[`priv/${i}/msg`]=null});update(G(),u).then(sync).catch(fail)},
@@ -432,6 +450,9 @@ const acts={
    voteCfg:{type:e.type,cat:e.cat||null,count:+e.count||0,per:+e.per||1,cap:+e.cap||0,ids:old.cat===e.cat?old.ids||null:null},searchRounds:e.search||null,quota:+e.quota||0,
    searchCats:Object.keys(e).filter(x=>x.startsWith('sc:')&&e[x]).map(x=>x.slice(3)),defCat:e.defCat||null,revealRounds:e.reveal||null};
   try{await update(G(),{...Object.fromEntries(Object.entries(u).map(([f,v])=>[`pub/${f}/${k}`,v])),[`host/roundNotes/${k}`]:e.memo||null});await sync()}catch(x){fail(x)}render()},
+ kai:()=>{const t=app.querySelector('[data-k=r_desc]'),a=t.selectionStart,b=t.selectionEnd;
+  if(a===b)return alert('請先在輪次說明中選取文字');
+  editing.desc=drafts.r_desc=t.value.slice(0,a)+'【楷】'+t.value.slice(a,b)+'【/楷】'+t.value.slice(b);t.value=editing.desc;render()},
  addNote:()=>{noteCat='';save('host/notes/'+push(G('host/notes')).key,{text:'新備註'})},
  del:p=>confirm('確定刪除？')&&save(p,null),
  rmFile:a=>{const [p,j]=a.split('|');setFiles(p,filesOf(p==='@e'?editing:at(p.replace(/\/files$/,''))).filter((_,n)=>n!=j))},
