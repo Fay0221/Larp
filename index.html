@@ -292,7 +292,7 @@ const views={
     const used=!free(c);
     return (!filter.cat||c.cat===filter.cat) && (!filter.sub||c.sub===filter.sub) && (!filter.kind||(c.kind||'clue')===filter.kind) && (!filter.st||(filter.st==='used')===used) && `${c.title||''} ${c.text||''} ${c.cat||''} ${c.sub||''}`.includes(filter.q);
   });
-  const isNew=editing&&!editing.role&&!editing.roundN&&!editing.qp&&!D.host.clues?.[editing.id];
+  const isNew=editing&&!editing.role&&!editing.roundN&&!editing.qp&&!editing.endScope&&!D.host.clues?.[editing.id];
   return `<div class="card"><input class="wide" data-filter="q" data-k="fq" placeholder="搜尋(打完按 Enter)" value="${esc(filter.q)}">
    ${sel('data-filter="kind"',filter.kind,[['','全部類型'],['clue','線索'],['item','物品']])}${sel('data-filter="cat"',filter.cat,[['','全部大分類'],...cats.map(c=>[c,c])])}${sel('data-filter="sub"',filter.sub,[['','全部小分類'],...uniq(all.filter(x=>!filter.cat||x[1].cat===filter.cat).map(x=>x[1].sub)).map(c=>[c,c])])}${sel('data-filter="st"',filter.st,[['','全部狀態'],['used','已分配'],['free','未分配']])}
    ${btn('newClue','新增','','main')}</div>${isNew?form():''}<div class="grid">`+list.map(([id,c])=>{
@@ -328,9 +328,10 @@ const views={
  end(P,m,last){
   if(isHost){
    const all=entries(D.host.endings);
-   const group=(scope,label)=>{const l=all.filter(x=>x[1].scope===scope);return det('end'+scope,scope==='all',esc(label),
+   const group=(scope,label)=>{const l=all.filter(x=>x[1].scope===scope);return det('end'+scope,scope==='all'||editing?.endScope===scope,esc(label),
      `<div>最終結局 ${sel(`data-path="host/chosen/${scope}"`,D.host.chosen?.[scope],[['','尚未選擇'],...l.map(([id,e],j)=>[id,e.title||'結局'+(j+1)])])}</div>`+
-     l.map(([id,e])=>{const p='host/endings/'+id;return `<div class="card">${field(p+'/title',e.title,'結局名稱')}${field(p+'/text',e.text,'結局內容',1)}${uploads(p+'/files',e)}<br>${btn('del','刪除此結局',p)}</div>`}).join('')+btn('addEnd','新增結局',scope))};
+     l.map(([id,e])=>editing?.id===id?endForm():`<div class="card"><button class="pen" data-act="editEnd" data-arg="${id}" aria-label="編輯">✏️</button><h3>${esc(e.title||'(未命名)')}</h3><div class="text">${esc(e.text)}</div>${att(e)}<br>${btn('del','刪除此結局','host/endings/'+id)}</div>`).join('')+(editing?.endScope===scope&&!D.host.endings?.[editing.id]?endForm():'')+btn('addEnd','新增結局',scope))};
+   const endForm=()=>`<div class="card"><input class="wide" data-e="title" data-k="nt" placeholder="結局名稱" value="${esc(editing.title)}"><textarea data-e="text" data-k="nx" placeholder="結局內容">${esc(editing.text)}</textarea>${uploads('@e',editing)}<br>${btn('saveEnd','儲存結局','','main')}${btn('cancel','取消')}</div>`;
    return `<div class="card"><small>公開結局：到「管理」的輪次設定勾選。</small></div>`+group('all','全體結局')+players().map(([i,x])=>group(i,x.name+' 的個別結局')).join('');
   }
   return (P.showEnd?block(P.ending,P.ending?.title||'結局')+block(m.ending,m.ending?.title||'你的個人結局'):'')+block(m.res,'主持人給你的回覆');
@@ -495,7 +496,10 @@ const acts={
   entries(D.host.clues).forEach(([id,c])=>['pubRound','drawRound','priceAt'].forEach(f=>{if(c[f]===a||c[f]===b)u[`host/clues/${id}/${f}`]=swap(c[f])}));
   entries(D.host.roles).forEach(([i,l])=>entries(l).forEach(([id,x])=>{if(x.round===a||x.round===b)u[`host/roles/${i}/${id}/round`]=swap(x.round)}));
   try{await update(G(),u);await sync()}catch(e){fail(e)}},
- addEnd:scope=>save('host/endings/'+push(G('host/endings')).key,{scope,title:'新結局'}),
+ addEnd:scope=>openClue({endScope:scope,id:push(G('host/endings')).key,title:'',text:'',files:[]}),
+ editEnd:id=>{const e=D.host.endings[id];folds['end'+e.scope]=true;openClue({id,endScope:e.scope,title:e.title,text:e.text,files:filesOf(e)})},
+ saveEnd:async()=>{const {id,endScope,...e}=editing;if(!e.title?.trim()&&!e.text?.trim()&&!e.files?.length)return alert('請輸入結局內容');editing=null;
+  await save('host/endings/'+id,{scope:endScope,title:e.title||'',text:e.text||'',files:e.files||null});render()},
  clearReads:()=>{if(confirm('清空所有玩家的閱讀紀錄？'))update(G(),Object.fromEntries(players().map(([i])=>[`priv/${i}/read`,null]))).catch(fail)},
  mark:id=>set(G(`priv/${pid}/marks/${id}`),D.priv[pid]?.marks?.[id]?null:true).catch(fail),
  memoSaved:()=>alert('筆記已儲存'),
@@ -579,7 +583,7 @@ function video(url){
   v.controls=true;v.allowFullscreen=true;v.style.cssText='width:100%;height:70vh;margin-top:70px;border:0';
   z.querySelector('button').onclick=()=>z.remove();z.append(v);document.body.append(z);
 }
-function openClue(c){editing=c;['et','ec','es','ex','ep','en','qt','qo','qk'].forEach(k=>delete drafts[k]);render()}
+function openClue(c){editing=c;['et','ec','es','ex','ep','en','qt','qo','qk','nt','nx'].forEach(k=>delete drafts[k]);render()}
 function zoom(src){
   const z=document.createElement('div');z.id='zoom';
   z.innerHTML='<button>關閉</button><img alt="">';
