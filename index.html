@@ -330,7 +330,7 @@ const views={
    const all=entries(D.host.endings);
    const group=(scope,label)=>{const l=all.filter(x=>x[1].scope===scope);return det('end'+scope,scope==='all'||editing?.endScope===scope,esc(label),
      `<div>最終結局 ${sel(`data-path="host/chosen/${scope}"`,D.host.chosen?.[scope],[['','尚未選擇'],...l.map(([id,e],j)=>[id,e.title||'結局'+(j+1)])])}</div>`+
-     l.map(([id,e])=>editing?.id===id?endForm():`<div class="card"><button class="pen" data-act="editEnd" data-arg="${id}" aria-label="編輯">✏️</button><h3>${esc(e.title||'(未命名)')}</h3><div class="text">${esc(e.text)}</div>${att(e)}<br>${btn('del','刪除此結局','host/endings/'+id)}</div>`).join('')+(editing?.endScope===scope&&!D.host.endings?.[editing.id]?endForm():'')+btn('addEnd','新增結局',scope))};
+     l.map(([id,e])=>editing?.id===id?endForm():det('e'+id,false,esc(e.title||'(未命名)'),`<button class="pen" data-act="editEnd" data-arg="${id}" aria-label="編輯">✏️</button><div class="text">${esc(e.text)}</div>${att(e)}<br>${btn('del','刪除此結局','host/endings/'+id)}`)).join('')+(editing?.endScope===scope&&!D.host.endings?.[editing.id]?endForm():'')+btn('addEnd','新增結局',scope))};
    const endForm=()=>`<div class="card"><input class="wide" data-e="title" data-k="nt" placeholder="結局名稱" value="${esc(editing.title)}"><textarea data-e="text" data-k="nx" placeholder="結局內容">${esc(editing.text)}</textarea>${uploads('@e',editing)}<br>${btn('saveEnd','儲存結局','','main')}${btn('cancel','取消')}</div>`;
    return `<div class="card"><small>公開結局：到「管理」的輪次設定勾選。</small></div>`+group('all','全體結局')+players().map(([i,x])=>group(i,x.name+' 的個別結局')).join('');
   }
@@ -498,7 +498,7 @@ const acts={
   try{await update(G(),u);await sync()}catch(e){fail(e)}},
  addEnd:scope=>openClue({endScope:scope,id:push(G('host/endings')).key,title:'',text:'',files:[]}),
  editEnd:id=>{const e=D.host.endings[id];folds['end'+e.scope]=true;openClue({id,endScope:e.scope,title:e.title,text:e.text,files:filesOf(e)})},
- saveEnd:async()=>{const {id,endScope,...e}=editing;if(!e.title?.trim()&&!e.text?.trim()&&!e.files?.length)return alert('請輸入結局內容');editing=null;
+ saveEnd:async()=>{const {id,endScope,...e}=editing;if(!e.title?.trim()&&!e.text?.trim()&&!e.files?.length)return alert('請輸入結局內容');editing=null;folds['e'+id]=false;folds['end'+endScope]=true;
   await save('host/endings/'+id,{scope:endScope,title:e.title||'',text:e.text||'',files:e.files||null});render()},
  clearReads:()=>{if(confirm('清空所有玩家的閱讀紀錄？'))update(G(),Object.fromEntries(players().map(([i])=>[`priv/${i}/read`,null]))).catch(fail)},
  mark:id=>set(G(`priv/${pid}/marks/${id}`),D.priv[pid]?.marks?.[id]?null:true).catch(fail),
