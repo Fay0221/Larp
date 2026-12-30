@@ -198,14 +198,14 @@ function roundCard(P,n){
   const e=editing, cats=Object.values(P.bigCats||{}), opts=[...cats.map(c=>[c,c])];
   const box=(f,l)=>`<div><label><input type="checkbox" data-e="${f}" ${e[f]?'checked':''}> ${esc(l)}</label></div>`;
   const inp=(f,l,t='text')=>`<div>${l} <input type="${t}" min="0" data-e="${f}" data-k="r_${f}" value="${esc(e[f])}"></div>`;
-  return `<div class="card"><h3>編輯：${esc(roundName(P,n))}</h3>${box('on','啟用此輪')}${P.useNames?inp('name','輪次名稱'):''}<textarea data-e="desc" data-k="r_desc" placeholder="輪次說明(大家看得到)">${esc(e.desc)}</textarea>${btn('kai','將選取文字設為標楷體')}<textarea data-e="memo" data-k="r_memo" placeholder="主持人小抄(只有你看得到)">${esc(e.memo)}</textarea>${uploads('@e',e)}${inp('video','影片連結或檔名')}
+  return `<div class="card"><h3>編輯：${esc(roundName(P,n))}</h3>${box('on','啟用此輪')}${P.useNames?inp('name','輪次名稱'):''}<textarea data-e="desc" data-k="r_desc" placeholder="輪次說明(大家看得到)">${esc(e.desc)}</textarea>${btn('kai','將選取文字設為標楷體')}<textarea data-e="memo" data-k="r_memo" placeholder="主持人小抄(只有你看得到)">${esc(e.memo)}</textarea>${btn('kai','將選取文字設為標楷體','memo')}${uploads('@e',e)}${inp('video','影片連結或檔名')}
   ${box('vote','投票環節')}${e.vote?`<div>投票類型 ${sel('data-e="type"',e.type,[['role','角色'],['item','線索/物品']])}</div>${e.type==='item'?`<div>分類 ${sel('data-e="cat"',e.cat,[['','請選擇'],...opts])}</div>${inp('count','本次投票數量(0=全部，隨機抽出)','number')}${inp('per','每人票數','number')}${inp('cap','每項上限(0=無)','number')}`:''}`:''}
   ${box('search','蒐證環節')}${e.search?inp('quota','每人可抽張數','number')+'<small>開放的大分類</small><br>'+cats.map(c=>box('sc:'+c,c)).join(''):''}
   <div>玩家線索預設篩選 ${sel('data-e="defCat"',e.defCat,[['','全部分類'],...opts])}</div>${box('qa','開放玩家作答')}${box('end','公開結局')}${box('score','開放玩家查看分數')}<div>進入此輪時，玩家畫面自動切到 ${sel('data-e="goTab"',e.goTab,[['','不切換'],['role','回憶'],['pubc','公開線索'],['privc','私人線索'],['items','我的物品'],['marks','已標記線索'],['memo','我的筆記'],['search','蒐證'],['vote','投票'],['score',P.scoreName||'目前分數'],['qa','作答'],['end','結局']])}</div>${box('reveal','本輪公開所有劇本與線索')}${btn('saveRound','儲存','','main')}${btn('cancel','取消')}</div>`;
 }
 // 有新劇本的輪次(基本劇本算第一輪)，每輪各自確認
 const readRounds=l=>[...new Set(l.filter(x=>!x[1].noAck&&(x[1].round||0)<=nowR()&&!off(x[1].round)).map(x=>x[1].round||1))].sort((a,b)=>a-b);
-const memoBox=n=>{const t=D.host.roundNotes?.['r'+n];return isHost&&t?.trim()?`<div class="card"><span class="tag">主持人小抄</span><div class="text">${esc(t)}</div></div>`:''};
+const memoBox=n=>{const t=D.host.roundNotes?.['r'+n];return isHost&&t?.trim()?`<div class="card"><span class="tag">主持人小抄</span><div class="text">${fmt(t)}</div></div>`:''};
 const num=v=>Number(String(v??'').replace(/,/g,''))||0;
 const baseOf=i=>D.pub.scoreMode==='items'?Object.values(D.host.clues||{}).filter(c=>c.kind==='item'&&c.to?.[i]).reduce((t,c)=>t+num(c.price),0):num(D.pub.scores?.[i]);
 function finalOf(i){
@@ -513,9 +513,9 @@ const acts={
    voteCfg:{type:e.type,cat:e.cat||null,count:+e.count||0,per:+e.per||1,cap:+e.cap||0,ids:old.cat===e.cat?old.ids||null:null},searchRounds:e.search||null,quota:+e.quota||0,
    searchCats:Object.keys(e).filter(x=>x.startsWith('sc:')&&e[x]).map(x=>x.slice(3)),defCat:e.defCat||null,revealRounds:e.reveal||null,disabled:e.on?null:true,qaRounds:e.qa||null,endRounds:e.end||null,scoreRounds:e.score||null,goTab:e.goTab||null};
   try{await update(G(),{...Object.fromEntries(Object.entries(u).map(([f,v])=>[`pub/${f}/${k}`,v])),[`host/roundNotes/${k}`]:e.memo||null});await sync()}catch(x){fail(x)}render()},
- kai:()=>{const t=app.querySelector('[data-k=r_desc]'),a=t.selectionStart,b=t.selectionEnd;
-  if(a===b)return alert('請先在輪次說明中選取文字');
-  editing.desc=drafts.r_desc=t.value.slice(0,a)+'【楷】'+t.value.slice(a,b)+'【/楷】'+t.value.slice(b);t.value=editing.desc;render()},
+ kai:f=>{const k=f||'desc', t=app.querySelector(`[data-k=r_${k}]`), a=t.selectionStart, b=t.selectionEnd;
+  if(a===b)return alert('請先在上方欄位選取文字');
+  editing[k]=drafts['r_'+k]=t.value.slice(0,a)+'【楷】'+t.value.slice(a,b)+'【/楷】'+t.value.slice(b);t.value=editing[k];render()},
  addNote:()=>{noteCat='';save('host/notes/'+push(G('host/notes')).key,{text:'新備註'})},
  del:p=>confirm('確定刪除？')&&save(p,null),
  rmFile:a=>{const [p,j]=a.split('|');setFiles(p,filesOf(p==='@e'?editing:at(p.replace(/\/files$/,''))).filter((_,n)=>n!=j))},
