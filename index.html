@@ -68,7 +68,7 @@ setTimeout(()=>{const a=document.getElementById('app');if(a.textContent==='載�
 import {firebaseConfig} from "./config.js";
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInAnonymously,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getDatabase,ref,get,set,update,push,onValue} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import {getDatabase,ref,get,set,update,push,onValue,onDisconnect,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const fb=initializeApp(firebaseConfig), auth=getAuth(fb), db=getDatabase(fb);
 const app=document.getElementById('app');
@@ -125,7 +125,8 @@ onAuthStateChanged(auth,async u=>{
     if(isHost){onValue(ref(db,'index'),x=>{games=x.val()||{};lobby()});return}
     app.innerHTML=`<h1>劇本殺</h1><div class="card">請使用主持人提供的遊戲連結進入。</div>${btn('login','主持人登入')}${u.isAnonymous?'':btn('claim','設為主持人','','main')+btn('logout','登出')}`;return;
   }
-  if(isHost){ tab='admin'; ['pub','priv','host','owner','codes','req'].forEach(k=>listen(k,k)); return; }
+  if(isHost){ tab='admin'; ['pub','priv','host','owner','codes','req'].forEach(k=>listen(k,k));
+    onValue(ref(db,'.info/connected'),x=>{connected=!!x.val();if(connected){register();serve()}}); return; }
   const b=(await get(G('bind/'+uid))).val();
   if(b && (await get(G('owner/'+b.pid))).val()===uid) return join(b.pid);
   app.innerHTML=`<h1>入場</h1><div class="card"><input class="wide" id="code" placeholder="輸入你的邀請碼" autocapitalize="characters">${btn('bind','進入遊戲','','main')}</div>${btn('login','主持人登入')}${u.isAnonymous?'':`${btn('claim','設為主持人','','main')}${btn('logout','登出')}`}`;
@@ -170,7 +171,7 @@ function render(){
   ${P.story?`<div class="story text ${P.center?'center':''}">${esc(P.story)}</div>`:''}
   ${isHost?'':`<div class="me">我是 <b>${esc(P.players?.[pid]?.name)}</b></div>`}
   <div class="center">${esc(roundName(P,nowR()))}（共 ${onList(P).length} 輪）${isHost?'<br>'+btn('round','上一輪',-1)+btn('round','下一輪',1,'main'):''}</div>
-  ${roundInfo(P,'r'+nowR())}${memoBox(nowR())}
+  ${roundInfo(P,'r'+nowR())}${memoBox(nowR())}${isHost&&dealerOff()?'<div class="card">⚠️ 派發裝置不在線，蒐證與物品投票暫停。請到「管理」改選。</div>':''}
   ${views[tab](P,mine,last)}
   <nav>${tabs.map(t=>btn('tab',t[1],t[0],tab===t[0]?'on':'').replace('</button>',badge(t[0],P,mine)+'</button>')).join('')}</nav>`;
   const nav=app.querySelector('nav'); if(nav) nav.scrollLeft=navX;
@@ -222,7 +223,7 @@ function tile(id,c,note,body,vote){
   const pic=filesOf(c).find(f=>f.d.startsWith('data:image/'));
   const star=!vote&&!isHost&&D.priv[pid]?.marks?.[id];
   const fresh=!vote&&!isHost&&!readMap()[id];
-  return det((vote?'v':'c')+id,false,`${fresh?'<span class="dot"></span>':''}${star?'★ ':''}<small>${esc(catLabel(c))}</small>${c.kind==='item'?'🎁 ':''}${esc(c.title||'(無標題)')}${note?`<small>${esc(note)}</small>`:''}${pic?img(pic.d):''}`,body+(isHost||vote?'':(c.canPub?btn('publish','公開這條線索',id,'main'):'')+btn('mark',star?'★ 取消標記':'☆ 標記',id)));
+  return det((vote?'v':'c')+id,false,`${fresh?'<span class="dot"></span>':''}${star?'★ ':''}<small>${esc(catLabel(c))}</small>${c.kind==='item'?'🎁 ':''}${esc(c.title||'(無標題)')}${note?`<small>${esc(note)}</small>`:''}${pic?img(pic.d):''}`,body+(isHost||vote?'':(c.canPub&&!D.pub.shared?.[id]?btn('publish','公開這條線索',id,'main'):'')+btn('mark',star?'★ 取消標記':'☆ 標記',id)));
 }
 const preOk=c=>{const p=c.pre&&D.host.clues?.[c.pre];return !p||!free(p)};
 const drawable=c=>!c.noDraw&&nowR()>=(c.drawRound||0)&&!off(c.drawRound)&&preOk(c);
@@ -242,16 +243,32 @@ function setRead(id){readMap()[id]=1;try{localStorage.setItem('read'+gid+pid,JSO
 function badge(t,P,mine){
   if(isHost) return '';
   const own=entries(mine.clues);
-  const l=t==='pubc'?entries(P.clues):t==='privc'?own.filter(x=>x[1].kind!=='item'):t==='items'?own.filter(x=>x[1].kind==='item'):[];
+  const l=t==='pubc'?entries({...P.clues,...P.shared}):t==='privc'?own.filter(x=>x[1].kind!=='item'&&!P.shared?.[x[0]]):t==='items'?own.filter(x=>x[1].kind==='item'):[];
   const n=l.filter(([id])=>!readMap()[id]).length;
   return n?`<span class="badge">${n}</span>`:'';
+}
+// 主持人裝置：每個分頁一組代號，只有指定的那台負責派發
+let connected=false;
+const dev=(()=>{try{let d=sessionStorage.getItem('dev');if(!d){d=Math.random().toString(36).slice(2,6);sessionStorage.setItem('dev',d)}return d}catch{return Math.random().toString(36).slice(2,6)}})();
+function devName(){
+  try{const n=localStorage.getItem('devName');if(n)return n+'（'+dev+'）'}catch{}
+  const u=navigator.userAgent;
+  return (/iPhone|iPad/.test(u)?'iPhone／iPad':/Android/.test(u)?'Android 裝置':/Mac/.test(u)?'Mac 電腦':/Windows/.test(u)?'Windows 電腦':'其他裝置')+'（'+dev+'）';
+}
+function register(){
+  const r=G('host/devices/'+dev);
+  onDisconnect(r).remove().then(()=>set(r,{name:devName(),at:serverTimestamp()})).catch(fail);
+}
+const dealerOff=()=>D.host.dealer&&!D.host.devices?.[D.host.dealer];
+function dealerCard(){
+  return `<div class="card"><h3>派發裝置</h3><small>蒐證與物品投票只由打勾的那台處理。</small>${entries(D.host.devices).map(([id,d])=>`<div>${id===D.host.dealer?'✅ ':''}${esc(d.name)}${id===dev?'［這台］':''} ${id===D.host.dealer?'<small>派發中</small>':btn('setDealer','改由這台派發',id)}</div>`).join('')}${dealerOff()?'<div>⚠️ 指定的裝置不在線，請改選一台。</div>':''}${btn('renameDev','幫這台命名')}</div>`;
 }
 const clueList=o=>entries(o).length?`<div class="grid">${entries(o).map(([id,c])=>tile(id,c,'',block(c,c.title,catLabel(c)))).join('')}</div>`:'<p><small>目前還沒有線索</small></p>';
 
 const views={
- pubc:P=>filtered(P.clues),
- privc:(P,m)=>filtered(Object.fromEntries(entries(m.clues).filter(x=>x[1].kind!=='item'))),
- marks:(P,m)=>filtered(Object.fromEntries(entries({...m.clues,...P.clues}).filter(([id])=>m.marks?.[id]))),
+ pubc:P=>filtered({...P.clues,...P.shared}),
+ privc:(P,m)=>filtered(Object.fromEntries(entries(m.clues).filter(x=>x[1].kind!=='item'&&!P.shared?.[x[0]]))),
+ marks:(P,m)=>filtered(Object.fromEntries(entries({...m.clues,...P.clues,...P.shared}).filter(([id])=>m.marks?.[id]))),
  memo:(P,m)=>`<div class="card"><h3>我的筆記</h3>${field(`priv/${pid}/memo`,m.memo,'自由紀錄，只有你看得到',1)}${btn('memoSaved','儲存筆記','','main')}</div>`,
  items:(P,m)=>filtered(Object.fromEntries(entries(m.clues).filter(x=>x[1].kind==='item'))),
  role(P,m){
@@ -356,7 +373,7 @@ const views={
   }
   return (P.showEnd?block(P.ending,P.ending?.title||'結局')+block(m.ending,m.ending?.title||'你的個人結局'):'')+block(m.res,'主持人給你的回覆');
  },
- admin:P=>`<div class="card">遊戲連結<br><small>${esc(gameUrl(gid))}</small><br>${btn('copy','複製連結')}<a href="${location.pathname}" style="color:var(--acc)">回遊戲列表</a></div>
+ admin:P=>`${dealerCard()}<div class="card">遊戲連結<br><small>${esc(gameUrl(gid))}</small><br>${btn('copy','複製連結')}<a href="${location.pathname}" style="color:var(--acc)">回遊戲列表</a></div>
   <div class="card">測試清除<br>${btn('clearVotes','清空投票結果')}${btn('clearSearch','清空蒐證結果')}${btn('clearReads','清空閱讀紀錄')}${btn('resetAll','全部線索／物品恢復未分配')}</div>
   <div class="card">頁籤開關<br>${check('pub/useQa',P.useQa,'使用作答／玩家答案')}${check('pub/useScore',P.useScore,'使用分數頁籤')}${field('pub/scoreName',P.scoreName,'分數頁籤名稱(例：目前能力值)')}${check('pub/center',P.center,'故事背景文字置中')}${check('pub/useNames',P.useNames,'自訂輪次名稱')}</div>
   <div class="card">輪次設定${rounds(P).map(n=>roundCard(P,n)).join('')}${btn('addRound','新增輪次')}</div>
@@ -372,7 +389,7 @@ function sync(){
   const u={}, pick=c=>({cat:c.cat||null,sub:c.sub||null,files:c.files||null,img:c.img||null,kind:c.kind||null,note:c.note||null,price:revealed()||(c.priceAt!=null&&nowR()>=c.priceAt&&!off(c.priceAt))?c.price||null:null,text:c.text||null,title:c.title||null});
   const all=entries(D.host.clues);
   u['pub/clues']=Object.fromEntries(all.filter(([,c])=>revealed()||isPub(c)).map(([k,c])=>[k,pick(c)]));
-  players().forEach(([i])=>u[`priv/${i}/clues`]=Object.fromEntries(all.filter(([,c])=>c.to?.[i]&&(c.kind==='item'||!isPub(c))).map(([k,c])=>[k,{...pick(c),canPub:c.drawn?.[i]&&!c.noDraw&&!isPub(c)?true:null}])));
+  players().forEach(([i])=>u[`priv/${i}/clues`]=Object.fromEntries(all.filter(([,c])=>c.to?.[i]&&(c.kind==='item'||!isPub(c))).map(([k,c])=>[k,{...pick(c),canPub:c.drawn?.[i]&&!c.noDraw&&!isPub(c)&&D.priv[i]?.pending!==k?true:null}])));
   const old=D.host.ending;
   if(old){u['host/endings/old']={scope:'all',title:'結局',text:old.t||'',files:filesOf(old)};u['host/chosen/all']='old';u['host/ending']=null}
   const open=!!D.pub.endRounds?.['r'+nowR()];
@@ -411,21 +428,23 @@ const voters=(k,id)=>players().filter(([i])=>D.priv[i]?.ivote?.[k]?.[id]).length
 async function serve(){
   if(busy||!['pub','priv','host','req'].every(k=>ready.has(k))) return;
   if(!synced){synced=true;sync().catch(fail)}
+  // 只有指定的派發裝置往下處理；尚未指定時由第一台接手
+  if(!connected) return;
+  if(!D.host.dealer){set(G('host/dealer'),dev).catch(fail);return}
+  if(D.host.dealer!==dev) return;
+  const [sid,sh]=entries(D.pub.shared)[0]||[];
+  if(sid){
+    busy=true;
+    const c=D.host.clues?.[sid], k=c?.hideR, n=D.priv[sh.by]?.hiddenR?.[k]||0, u={};
+    if(c){u[`host/clues/${sid}/pub`]=u[`host/clues/${sid}/drawnPub`]=true;u[`host/clues/${sid}/hideR`]=null;
+      if(k&&n>0)u[`priv/${sh.by}/hiddenR/${k}`]=n-1}
+    try{if(c){await update(G(),u);await sync()}await set(G('pub/shared/'+sid),null)}catch(e){busy=false;return fail(e)}
+    busy=false;return serve();
+  }
   const [i,q]=entries(D.req)[0]||[];
   if(!q) return;
   busy=true;
   const P=D.pub, r='r'+(P.round||1), m=D.priv[i]||{}, u={['req/'+i]:null};
-  if(q.publish){
-    const c=D.host.clues?.[q.publish];
-    if(c?.drawn?.[i]&&c.to?.[i]&&!c.noDraw){
-      u[`host/clues/${q.publish}/pub`]=u[`host/clues/${q.publish}/drawnPub`]=true;
-      if(m.pending===q.publish)u[`priv/${i}/pending`]=u[`priv/${i}/pendingR`]=null;
-      const k=c.hideR, n=m.hiddenR?.[k]||0;
-      if(k&&n>0){u[`priv/${i}/hiddenR/${k}`]=n-1;u[`host/clues/${q.publish}/hideR`]=null}
-    }
-    try{await update(G(),u);await sync()}catch(e){busy=false;return fail(e)}
-    busy=false;return serve();
-  }
   if(q.decide){
     const id=m.pending;
     if(id&&D.host.clues?.[id]){
@@ -516,11 +535,11 @@ const acts={
   update(G(),u).then(sync).catch(fail)},
  resetAll:()=>{
   if(!confirm('所有線索、物品的發送對象、獲得者、公開狀態，以及蒐證與投票紀錄都會清除(包含手動發送的)。內容本身會保留。確定？'))return;
-  const u={req:null,'pub/voteResult':null};
+  const u={req:null,'pub/voteResult':null,'pub/shared':null};
   entries(D.host.clues).forEach(([id])=>['to','pub','won','drawn','drawnPub','hideR'].forEach(f=>u[`host/clues/${id}/${f}`]=null));
   players().forEach(([i])=>['used','hidden','hiddenR','pending','pendingR','picked','subs','vote','ivote','msg'].forEach(f=>u[`priv/${i}/${f}`]=null));
   editing=null;update(G(),u).then(sync).then(()=>alert('已全部恢復為未分配')).catch(fail)},
- clearSearch:()=>{if(!confirm('清空蒐證次數，並收回抽到的線索？'))return;const u={req:null};
+ clearSearch:()=>{if(!confirm('清空蒐證次數，並收回抽到的線索？'))return;const u={req:null,'pub/shared':null};
   players().forEach(([i])=>{u[`priv/${i}/pending`]=u[`priv/${i}/subs`]=u[`priv/${i}/picked`]=u[`priv/${i}/used`]=u[`priv/${i}/hidden`]=u[`priv/${i}/hiddenR`]=u[`priv/${i}/pendingR`]=u[`priv/${i}/msg`]=null});
   entries(D.host.clues).forEach(([id,c])=>{const p=`host/clues/${id}/`;Object.keys(c.drawn||{}).forEach(i=>u[p+'to/'+i]=null);if(c.drawnPub)u[p+'pub']=u[p+'drawnPub']=null;if(c.drawn)u[p+'drawn']=null;u[p+'hideR']=null});
   update(G(),u).then(sync).catch(fail)},
@@ -545,7 +564,12 @@ const acts={
  saveEnd:async()=>{const {id,endScope,...e}=editing;if(!e.title?.trim()&&!e.text?.trim()&&!e.files?.length)return alert('請輸入結局內容');editing=null;folds['e'+id]=false;folds['end'+endScope]=true;
   await save('host/endings/'+id,{scope:endScope,title:e.title||'',text:e.text||'',files:e.files||null});render()},
  clearReads:()=>{if(confirm('清空所有玩家的閱讀紀錄？'))update(G(),Object.fromEntries(players().map(([i])=>[`priv/${i}/read`,null]))).catch(fail)},
- publish:async id=>{if(!confirm('公開後所有玩家都看得到，且無法收回；隱藏額度會退回。確定公開？'))return;try{await set(G('req/'+pid),{publish:id});alert('已送出，主持人在線時會立即公開')}catch(e){fail(e)}},
+ publish:async id=>{
+  if(!confirm('公開後所有玩家都看得到，且無法收回。確定公開？'))return;
+  try{await set(G('pub/shared/'+id),{...D.priv[pid].clues[id],canPub:null,by:pid})}catch(e){fail(e)}
+ },
+ setDealer:id=>set(G('host/dealer'),id).then(serve).catch(fail),
+ renameDev:()=>{const n=prompt('這台裝置的名稱(例：客廳電腦)');if(!n?.trim())return;try{localStorage.setItem('devName',n.trim())}catch{}register()},
  mark:id=>set(G(`priv/${pid}/marks/${id}`),D.priv[pid]?.marks?.[id]?null:true).catch(fail),
  memoSaved:()=>alert('筆記已儲存'),
  read:id=>set(G(`priv/${pid}/read/${id}`),true).catch(fail),
