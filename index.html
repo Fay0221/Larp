@@ -300,6 +300,8 @@ function eggPopup(id){
   };
   document.body.append(z);
 }
+const inviteLine=i=>`${D.pub.players?.[i]?.name}｜邀請碼：${entries(D.codes).find(c=>c[1]===i)?.[0]||''}`;
+const copyText=t=>navigator.clipboard.writeText(t).then(()=>alert('已複製')).catch(()=>prompt('無法自動複製，請長按下方文字複製',t));
 const clueList=o=>entries(o).length?`<div class="grid">${entries(o).map(([id,c])=>tile(id,c,'',block(c,c.title,catLabel(c)))).join('')}</div>`:'<p><small>目前還沒有線索</small></p>';
 
 const views={
@@ -418,8 +420,8 @@ const views={
   <div class="card">輪次設定${rounds(P).map(n=>roundCard(P,n)).join('')}${btn('addRound','新增輪次')}</div>
   <div class="card"><h3>劇本設定</h3>${field('pub/title',P.title,'標題')}${field('pub/story',P.story,'故事背景',1)}封面${upload('pub/cover',P.cover)}
   <div>主題：${[['','夜藍'],['blood','血紅'],['forest','墨綠'],['paper','舊紙']].map(t=>btn('theme',t[1],t[0],(P.theme||'')===t[0]?'on':'')).join('')}</div></div>
-  <div class="card"><h3>人員</h3>人數 <input type="number" id="num" data-k="num" min="1" max="30" value="${players().length||6}">${btn('count','套用人數')}
-  ${players().map(([i,x])=>{const code=entries(D.codes).find(c=>c[1]===i)?.[0];return `<div class="card">${field(`pub/players/${i}/name`,x.name,'名字')}邀請碼 <b>${esc(code)}</b> ${D.owner[i]?'已綁定 '+btn('unbind','解除綁定',i):'<small>未綁定</small>'}</div>`}).join('')}</div>
+  <div class="card"><h3>人員</h3>人數 <input type="number" id="num" data-k="num" min="1" max="30" value="${players().length||6}">${btn('count','套用人數')}${btn('copyAll','複製全部邀請碼')}
+  ${players().map(([i,x])=>{const code=entries(D.codes).find(c=>c[1]===i)?.[0];return `<div class="card">${field(`pub/players/${i}/name`,x.name,'名字')}邀請碼 <b>${esc(code)}</b> ${btn('copyCode','複製',i)} ${D.owner[i]?'已綁定 '+btn('unbind','解除綁定',i):'<small>未綁定</small>'}</div>`}).join('')}</div>
   ${btn('delGame','刪除此遊戲')}${btn('logout','登出')}`
 };
 
@@ -618,6 +620,8 @@ const acts={
  setDealer:id=>set(G('host/dealer'),id).then(serve).catch(fail),
  renameDev:()=>{const n=prompt('這台裝置的名稱(例：客廳電腦)');if(!n?.trim())return;try{localStorage.setItem('devName',n.trim())}catch{}register()},
  egg:id=>eggPopup(id),
+ copyCode:i=>copyText(`${D.pub.title||'劇本殺'}\n${inviteLine(i)}\n網址：${gameUrl(gid)}`),
+ copyAll:()=>copyText(`${D.pub.title||'劇本殺'}\n網址：${gameUrl(gid)}\n\n${players().map(([i])=>inviteLine(i)).join('\n')}`),
  mark:id=>set(G(`priv/${pid}/marks/${id}`),D.priv[pid]?.marks?.[id]?null:true).catch(fail),
  memoSaved:()=>alert('筆記已儲存'),
  read:id=>set(G(`priv/${pid}/read/${id}`),true).catch(fail),
