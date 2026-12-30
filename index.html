@@ -68,7 +68,7 @@ setTimeout(()=>{const a=document.getElementById('app');if(a.textContent==='載�
 import {firebaseConfig} from "./config.js";
 import {initializeApp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {getAuth,onAuthStateChanged,signInAnonymously,signInWithEmailAndPassword,signOut} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import {getDatabase,ref,get,set,update,push,onValue,onDisconnect,serverTimestamp} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
+import {getDatabase,ref,get,set,update,push,onValue,onDisconnect,serverTimestamp,runTransaction} from "https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js";
 
 const fb=initializeApp(firebaseConfig), auth=getAuth(fb), db=getDatabase(fb);
 const app=document.getElementById('app');
@@ -125,7 +125,7 @@ onAuthStateChanged(auth,async u=>{
     if(isHost){onValue(ref(db,'index'),x=>{games=x.val()||{};lobby()});return}
     app.innerHTML=`<h1>劇本殺</h1><div class="card">請使用主持人提供的遊戲連結進入。</div>${btn('login','主持人登入')}${u.isAnonymous?'':btn('claim','設為主持人','','main')+btn('logout','登出')}`;return;
   }
-  if(isHost){ tab='admin'; ['pub','priv','host','owner','codes','req'].forEach(k=>listen(k,k));
+  if(isHost){ tab='admin'; ['pub','priv','host','owner','codes','draw'].forEach(k=>listen(k,k));
     onValue(ref(db,'.info/connected'),x=>{connected=!!x.val();if(connected){register();serve()}}); return; }
   const b=(await get(G('bind/'+uid))).val();
   if(b && (await get(G('owner/'+b.pid))).val()===uid) return join(b.pid);
@@ -137,7 +137,7 @@ function lobby(){
 function listen(path,key){ onValue(G(path),s=>{D[key]=s.val()||{};ready.add(key);render();if(isHost)serve()}); }
 function join(p){
   pid=p; listen('pub','pub');
-  onValue(G('req/'+pid),s=>{D.req={[pid]:s.val()};render()},()=>{});
+  onValue(G('draw/'+pid),s=>{D.draw={[pid]:s.val()};render()},()=>{});
   onValue(G('priv/'+pid),s=>{D.priv={[pid]:s.val()||{}};render()},()=>{});
   onValue(G('owner/'+pid),s=>{if(s.val()!==uid) location.reload()});
 }
@@ -261,7 +261,7 @@ function register(){
 }
 const dealerOff=()=>D.host.dealer&&!D.host.devices?.[D.host.dealer];
 function dealerCard(){
-  return `<div class="card"><h3>派發裝置</h3><small>蒐證與物品投票只由打勾的那台處理。</small>${entries(D.host.devices).map(([id,d])=>`<div>${id===D.host.dealer?'✅ ':''}${esc(d.name)}${id===dev?'［這台］':''} ${id===D.host.dealer?'<small>派發中</small>':btn('setDealer','改由這台派發',id)}</div>`).join('')}${dealerOff()?'<div>⚠️ 指定的裝置不在線，請改選一台。</div>':''}${btn('renameDev','幫這台命名')}</div>`;
+  return `<div class="card"><h3>派發裝置</h3><small>蒐證與物品投票只由打勾的那台處理。程式版本 V2</small>${entries(D.host.devices).map(([id,d])=>`<div>${id===D.host.dealer?'✅ ':''}${esc(d.name)}${id===dev?'［這台］':''} ${id===D.host.dealer?'<small>派發中</small>':btn('setDealer','改由這台派發',id)}</div>`).join('')}${dealerOff()?'<div>⚠️ 指定的裝置不在線，請改選一台。</div>':''}${btn('renameDev','幫這台命名')}</div>`;
 }
 const clueList=o=>entries(o).length?`<div class="grid">${entries(o).map(([id,c])=>tile(id,c,'',block(c,c.title,catLabel(c)))).join('')}</div>`:'<p><small>目前還沒有線索</small></p>';
 
@@ -289,7 +289,7 @@ const views={
    const q=P.quota?.[r]||0;
    return `<div class="card"><h3>${esc(roundName(P,nowR()))}蒐證進度</h3>${P.searchRounds?.[r]?'':'<small>本輪不是蒐證輪次(到「管理」的輪次設定)</small>'}<small>蒐證期間請保持此頁面開啟。</small></div>`+players().map(([i,x])=>{const u=D.priv[i]?.used?.[r]||0;return `<div class="card">${esc(x.name)}：已抽 ${u} 張／未抽 ${Math.max(q-u,0)} 張${D.priv[i]?.pending?'（尚未決定是否公開）':''}</div>`}).join('')+list.map(c=>`<small>${esc(c.cat)}／${esc(c.name)}：剩 ${c.n} 條　</small>`).join('');
   }
-  const left=Math.max((P.quota?.[r]||0)-(m.used?.[r]||0),0), hide=Math.max(hideLimit(r)-(m.hiddenR?.[r]||0),0), wait=D.req?.[pid];
+  const left=Math.max((P.quota?.[r]||0)-(m.used?.[r]||0),0), hide=Math.max(hideLimit(r)-(m.hiddenR?.[r]||0),0), wait=D.draw?.[pid];
   const head=`<div class="card"><span class="tag">本輪可抽 ${left}</span>${hideLimit(r)?`<span class="tag">本輪可隱藏 ${hide===Infinity?'不限':hide}</span>`:''}<h3>蒐證</h3><small>${wait?'派發中，請稍候(需主持人在線)':esc(m.msg)}</small></div>`;
   const pend=m.pending&&m.clues?.[m.pending];
   const ask=m.pending?`${block(pend,pend?.title,pend?.cat)}<div class="card">要公開這條線索嗎？<br>${btn('decide','公開','1','main')}${btn('decide','隱藏','')}</div>`
@@ -309,7 +309,7 @@ const views={
   }
   if(!on) return results;
   if(!item) return `<div class="card">${m.vote?.[r]?'你投給了 '+esc(name(m.vote[r])):'請投一票<br>'+players().map(([i,x])=>btn('vote',x.name,i)).join('')}</div>`+results;
-  const mine=m.ivote?.[r]||{}, left=per-Object.keys(mine).length, wait=D.req?.[pid];
+  const mine=m.ivote?.[r]||{}, left=per-Object.keys(mine).length, wait=D.draw?.[pid];
   return `<div class="card"><span class="tag">剩 ${Math.max(left,0)} 票</span>${wait?'處理中(需主持人在線)':esc(m.msg)}</div>`+'<div class="grid">'+opts.filter(o=>!o.done).map(o=>tile(o.id,o,mine[o.id]?'已投':o.full?'已達上限':'',att(o)+(mine[o.id]||o.full||left<1?'':`<br><button class="main" data-act="ivote" data-arg="${o.id}" ${wait?'disabled':''}>投給這項</button>`),true)).join('')+'</div>'+results;
  },
  hostc(P){
@@ -335,7 +335,7 @@ const views={
    ${btn('newClue','新增','','main')}</div>${isNew?form():''}<div class="grid">`+list.map(([id,c])=>{
     if(editing?.id===id) return `<div class="full">${form()}</div>`;
     const who=ps.filter(([i])=>c.to?.[i]).map(x=>x[1]);
-    const status=[isPub(c)&&'已公開',c.pubRound&&!isPub(c)&&roundName(P,c.pubRound)+'公開',who.length&&(c.kind==='item'?'獲得者 ':'已發給 ')+who.join('、'),c.drawRound&&roundName(P,c.drawRound)+'起可抽',c.noDraw&&'不列入抽選',c.pre&&D.host.clues[c.pre]&&'延伸自：'+D.host.clues[c.pre].title].filter(Boolean).join('／')||'未分配';
+    const status=[isPub(c)&&'已公開',c.pubRound&&!isPub(c)&&roundName(P,c.pubRound)+'公開',who.length&&(c.kind==='item'?'獲得者 ':'已發給 ')+who.join('、'),c.drawRound&&roundName(P,c.drawRound)+'起可抽',c.noDraw&&'不列入抽選',c.drawn&&'派發裝置 '+Object.values(c.drawn).map(v=>v===true?'舊版網頁':v).join('、'),c.pre&&D.host.clues[c.pre]&&'延伸自：'+D.host.clues[c.pre].title].filter(Boolean).join('／')||'未分配';
     return tile(id,c,status,`<button class="pen" data-act="editClue" data-arg="${id}" aria-label="編輯">✏️</button><span class="tag">${esc(c.cat||'未分類')}${c.sub?'／'+esc(c.sub):''}</span><h3>${c.kind==='item'?'🎁 ':''}${esc(c.title||'(無標題)')}</h3><small>${esc(status)}</small><div class="text">${esc(c.text)}</div>${c.price?`<div>價格：${esc(money(c.price))}</div>`:''}<small>${esc(c.note)}</small>${att(c)}${btn('delClue','刪除',id)}`)}).join('')+'</div>';
  },
  score:P=>{
@@ -426,8 +426,8 @@ function sync(){
 const voters=(k,id)=>players().filter(([i])=>D.priv[i]?.ivote?.[k]?.[id]).length;
 // 主持人端依序處理蒐證要求
 async function serve(){
-  if(busy||!['pub','priv','host','req'].every(k=>ready.has(k))) return;
-  if(!synced){synced=true;sync().catch(fail)}
+  if(busy||!['pub','priv','host','draw'].every(k=>ready.has(k))) return;
+  if(!synced){synced=true;busy=true;sync().catch(fail).finally(()=>{busy=false;serve()});return}
   // 只有指定的派發裝置往下處理；尚未指定時由第一台接手
   if(!connected) return;
   if(!D.host.dealer){set(G('host/dealer'),dev).catch(fail);return}
@@ -441,10 +441,14 @@ async function serve(){
     try{if(c){await update(G(),u);await sync()}await set(G('pub/shared/'+sid),null)}catch(e){busy=false;return fail(e)}
     busy=false;return serve();
   }
-  const [i,q]=entries(D.req)[0]||[];
+  const [i,q]=entries(D.draw)[0]||[];
   if(!q) return;
   busy=true;
-  const P=D.pub, r='r'+(P.round||1), m=D.priv[i]||{}, u={['req/'+i]:null};
+  try{
+    const t=await runTransaction(G('draw/'+i),v=>v===null?null:v.lock&&v.lock!==dev&&D.host.devices?.[v.lock]?undefined:{...v,lock:dev},{applyLocally:false});
+    if(!t.committed||t.snapshot.val()?.lock!==dev){busy=false;return}
+  }catch(e){busy=false;return fail(e)}
+  const P=D.pub, r='r'+(P.round||1), m=D.priv[i]||{}, u={['draw/'+i]:null};
   if(q.decide){
     const id=m.pending;
     if(id&&D.host.clues?.[id]){
@@ -469,7 +473,7 @@ async function serve(){
     if(ofP(c))u[`priv/${i}/picked/${r}/${ofP(c)}`]=true;
     u[`priv/${i}/subs/${r}`]=[...Object.values(m.subs?.[r]||{}),q.cat+'|'+q.sub];
     const choose=(m.hiddenR?.[r]||0)<hideLimit(r);
-    u[`host/clues/${id}/to/${i}`]=u[`host/clues/${id}/drawn/${i}`]=true;
+    u[`host/clues/${id}/to/${i}`]=true;u[`host/clues/${id}/drawn/${i}`]=dev;
     if(choose){u[`priv/${i}/pending`]=id;u[`priv/${i}/pendingR`]=r} else u[`host/clues/${id}/pub`]=u[`host/clues/${id}/drawnPub`]=true;
     u[`priv/${i}/used/${r}`]=(m.used?.[r]||0)+1;
     u[`priv/${i}/msg`]=`取得線索「${c.title}」，${choose?"請決定是否公開":"已放到公開線索"}`;
@@ -509,7 +513,7 @@ const acts={
  count:()=>{
   const n=Math.min(Math.max(+document.getElementById('num').value||1,1),30), list=players(), u={};
   if(n<list.length && !confirm('減少人數會刪除後面人員的資料，確定？')) return;
-  list.slice(n).forEach(([i])=>{['pub/players/','pub/scores/','priv/','owner/','host/res/','host/roles/','host/scoreNote/','host/formula/','req/'].forEach(p=>u[p+i]=null);
+  list.slice(n).forEach(([i])=>{['pub/players/','pub/scores/','priv/','owner/','host/res/','host/roles/','host/scoreNote/','host/formula/','draw/'].forEach(p=>u[p+i]=null);
     entries(D.codes).forEach(([c,v])=>{if(v===i)u['codes/'+c]=null});
     entries(D.host.clues).forEach(([c])=>u[`host/clues/${c}/to/${i}`]=null)});
   for(let j=list.length;j<n;j++){const i=push(G('pub/players')).key;u['pub/players/'+i]={n:Date.now()+j,name:'玩家'+(j+1)};u['codes/'+newCode()]=i}
@@ -525,21 +529,21 @@ const acts={
  editRole:a=>{const [i,id]=a.split('|'),b=D.host.roles[i][id];folds[id]=true;openClue({...b,role:i,id,files:filesOf(b),ack:!b.noAck})},
  saveRole:()=>{const {role,id,...b}=editing;b.round=Number(b.round)||0;b.noAck=b.ack?null:true;delete b.ack;editing=null;save(`host/roles/${role}/${id}`,b);if(!b.noAck)save(`priv/${role}/read/r${b.round||1}`,null);render()},
  video:url=>video(url),
- ivote:async id=>{if(!confirm('確定投這一項？'))return;try{await set(G('req/'+pid),{vote:id})}catch(e){fail(e)}},
- clearVotes:()=>{if(!confirm('清空所有投票紀錄與結果？'))return;const u={'pub/voteResult':null,req:null};players().forEach(([i])=>{u[`priv/${i}/vote`]=u[`priv/${i}/ivote`]=u[`priv/${i}/msg`]=null});entries(D.host.clues).forEach(([id,c])=>{if(c.won)u[`host/clues/${id}/to`]=u[`host/clues/${id}/won`]=null});update(G(),u).then(sync).catch(fail)},
+ ivote:async id=>{if(!confirm('確定投這一項？'))return;try{await set(G('draw/'+pid),{vote:id})}catch(e){fail(e)}},
+ clearVotes:()=>{if(!confirm('清空所有投票紀錄與結果？'))return;const u={'pub/voteResult':null,draw:null};players().forEach(([i])=>{u[`priv/${i}/vote`]=u[`priv/${i}/ivote`]=u[`priv/${i}/msg`]=null});entries(D.host.clues).forEach(([id,c])=>{if(c.won)u[`host/clues/${id}/to`]=u[`host/clues/${id}/won`]=null});update(G(),u).then(sync).catch(fail)},
  reroll:()=>{
   if(!confirm('重新隨機抽選本輪投票物品？本輪已投的票、投票結果和由本輪投票決定的歸屬都會清除。'))return;
-  const k='r'+nowR(), u={req:null,[`pub/voteCfg/${k}/ids`]:null,[`pub/voteResult/${k}`]:null};
+  const k='r'+nowR(), u={draw:null,[`pub/voteCfg/${k}/ids`]:null,[`pub/voteResult/${k}`]:null};
   players().forEach(([i])=>u[`priv/${i}/ivote/${k}`]=u[`priv/${i}/msg`]=null);
   entries(D.host.clues).forEach(([id,c])=>{if(c.won===k)u[`host/clues/${id}/to`]=u[`host/clues/${id}/won`]=null});
   update(G(),u).then(sync).catch(fail)},
  resetAll:()=>{
   if(!confirm('所有線索、物品的發送對象、獲得者、公開狀態，以及蒐證與投票紀錄都會清除(包含手動發送的)。內容本身會保留。確定？'))return;
-  const u={req:null,'pub/voteResult':null,'pub/shared':null};
+  const u={draw:null,'pub/voteResult':null,'pub/shared':null};
   entries(D.host.clues).forEach(([id])=>['to','pub','won','drawn','drawnPub','hideR'].forEach(f=>u[`host/clues/${id}/${f}`]=null));
   players().forEach(([i])=>['used','hidden','hiddenR','pending','pendingR','picked','subs','vote','ivote','msg'].forEach(f=>u[`priv/${i}/${f}`]=null));
   editing=null;update(G(),u).then(sync).then(()=>alert('已全部恢復為未分配')).catch(fail)},
- clearSearch:()=>{if(!confirm('清空蒐證次數，並收回抽到的線索？'))return;const u={req:null,'pub/shared':null};
+ clearSearch:()=>{if(!confirm('清空蒐證次數，並收回抽到的線索？'))return;const u={draw:null,'pub/shared':null};
   players().forEach(([i])=>{u[`priv/${i}/pending`]=u[`priv/${i}/subs`]=u[`priv/${i}/picked`]=u[`priv/${i}/used`]=u[`priv/${i}/hidden`]=u[`priv/${i}/hiddenR`]=u[`priv/${i}/pendingR`]=u[`priv/${i}/msg`]=null});
   entries(D.host.clues).forEach(([id,c])=>{const p=`host/clues/${id}/`;Object.keys(c.drawn||{}).forEach(i=>u[p+'to/'+i]=null);if(c.drawnPub)u[p+'pub']=u[p+'drawnPub']=null;if(c.drawn)u[p+'drawn']=null;u[p+'hideR']=null});
   update(G(),u).then(sync).catch(fail)},
@@ -590,8 +594,8 @@ const acts={
  rmFile:a=>{const [p,j]=a.split('|');setFiles(p,filesOf(p==='@e'?editing:at(p.replace(/\/files$/,''))).filter((_,n)=>n!=j))},
  toggleCat:async a=>{const k=a.indexOf('|'),n=a.slice(0,k),c=a.slice(k+1),l=catsOf('r'+n);await save('pub/searchCats/r'+n,l.includes(c)?l.filter(x=>x!==c):[...l,c]);sync()},
  pick:c=>{picking=c;render()},
- decide:async open=>{try{await set(G('req/'+pid),{decide:true,open:!!open})}catch(e){fail(e)}},
- draw:async()=>{const [cat,sub]=picking.split('|');picking='';try{await set(G('req/'+pid),{cat,sub})}catch(e){fail(e)}render()},
+ decide:async open=>{try{await set(G('draw/'+pid),{decide:true,open:!!open})}catch(e){fail(e)}},
+ draw:async()=>{const [cat,sub]=picking.split('|');picking='';try{await set(G('draw/'+pid),{cat,sub})}catch(e){fail(e)}render()},
  vote:async i=>{if(!confirm('確定投給 '+D.pub.players[i].name+'？送出後不能改'))return;try{await set(G(`priv/${pid}/vote/r${D.pub.round||1}`),i)}catch(e){fail(e)}},
  showVote:()=>{const r='r'+(D.pub.round||1),n={};players().forEach(([i])=>{const v=D.priv[i]?.vote?.[r];if(v)n[v]=(n[v]||0)+1});const item=D.pub.voteCfg?.[r]?.type==='item',out={};
   if(item)Object.values(D.pub.voteOpts?.[r]||{}).forEach((o,j)=>out[`${j+1}. ${o.title.replace(/[.#$\/\[\]]/g,' ')}`.replace('. ','、')]=voters(r,o.id));
