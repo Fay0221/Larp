@@ -295,7 +295,7 @@ const views={
   const ask=m.pending?`${block(pend,pend?.title,pend?.cat)}<div class="card">要公開這條線索嗎？<br>${btn('decide','公開','1','main')}${btn('decide','隱藏','')}</div>`
    :picking?`<div class="card">確認搜索「${esc(picking.split('|')[1])}」？<br>${btn('draw','確認搜索','','main')}${btn('pick','取消','')}</div>`:'';
   const done=Object.values(m.subs?.[r]||{}), picked=Object.keys(m.picked?.[r]||{}), avail=c=>c.n-[pid,...picked].reduce((t,k)=>t+(c.own?.[k]||0),0);
-  return head+ask+list.filter(c=>catsOf(r).includes(c.cat)).map(c=>`<button class="wide" data-act="pick" data-arg="${esc(c.cat+'|'+c.name)}" ${!left||wait||m.pending||avail(c)<1||done.includes(c.cat+'|'+c.name)?'disabled':''}>${esc(c.name)}${done.includes(c.cat+'|'+c.name)?'(本輪已選)':''}</button>`).join('');
+  return head+ask+list.filter(c=>catsOf(r).includes(c.cat)&&(done.includes(c.cat+'|'+c.name)||avail(c)>0)).map(c=>`<button class="wide" data-act="pick" data-arg="${esc(c.cat+'|'+c.name)}" ${!left||wait||m.pending||avail(c)<1||done.includes(c.cat+'|'+c.name)?'disabled':''}>${esc(c.name)}${done.includes(c.cat+'|'+c.name)?'(本輪已選)':''}</button>`).join('');
  },
  vote(P,m){
   const r='r'+nowR(), on=P.voteRounds?.[r], cfg=P.voteCfg?.[r]||{}, item=cfg.type==='item', name=i=>P.players?.[i]?.name;
