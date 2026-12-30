@@ -286,7 +286,7 @@ const views={
   const opts=Object.values(P.voteOpts?.[r]||{}), per=cfg.per||1;
   if(isHost){
    if(!on) return '<p><small>本輪不是投票環節(到「管理」設定)</small></p>'+results;
-   if(item) return `<div class="card">每人 ${per} 票。玩家投票時請保持此頁開啟。</div>`+'<div class="grid">'+opts.map(o=>{const who=players().filter(([i])=>D.priv[i]?.ivote?.[r]?.[o.id]).map(x=>x[1].name);return tile(o.id,o,who.length+' 票',`${att(o)}${who.length} 票 ${esc(who.join('、'))}<br>最後歸屬 ${sel(`data-own="${o.id}"`,Object.keys(D.host.clues?.[o.id]?.to||{})[0],[['','未決定'],...players().map(([i,x])=>[i,x.name])])}`,true)}).join('')+'</div>'+btn('showVote','公開投票結果','','main')+results;
+   if(item) return `<div class="card">每人 ${per} 票。玩家投票時請保持此頁開啟。${cfg.count>0?'<br>'+btn('reroll','重新抽選本輪物品'):''}</div>`+'<div class="grid">'+opts.map(o=>{const who=players().filter(([i])=>D.priv[i]?.ivote?.[r]?.[o.id]).map(x=>x[1].name);return tile(o.id,o,who.length+' 票',`${att(o)}${who.length} 票 ${esc(who.join('、'))}<br>最後歸屬 ${sel(`data-own="${o.id}"`,Object.keys(D.host.clues?.[o.id]?.to||{})[0],[['','未決定'],...players().map(([i,x])=>[i,x.name])])}`,true)}).join('')+'</div>'+btn('showVote','公開投票結果','','main')+results;
    const votes=players().map(([i,x])=>[x.name,D.priv[i]?.vote?.[r]]), done=votes.filter(v=>v[1]).length;
    return `<div class="card">已投 ${done} / ${votes.length}${votes.map(([n,v])=>`<div>${esc(n)} → ${esc(v?name(v):'尚未投票')}</div>`).join('')}${done&&done===votes.length?btn('showVote','公開投票結果','','main'):''}</div>`+results;
   }
@@ -497,6 +497,12 @@ const acts={
  video:url=>video(url),
  ivote:async id=>{if(!confirm('確定投這一項？'))return;try{await set(G('req/'+pid),{vote:id})}catch(e){fail(e)}},
  clearVotes:()=>{if(!confirm('清空所有投票紀錄與結果？'))return;const u={'pub/voteResult':null,req:null};players().forEach(([i])=>{u[`priv/${i}/vote`]=u[`priv/${i}/ivote`]=u[`priv/${i}/msg`]=null});entries(D.host.clues).forEach(([id,c])=>{if(c.won)u[`host/clues/${id}/to`]=u[`host/clues/${id}/won`]=null});update(G(),u).then(sync).catch(fail)},
+ reroll:()=>{
+  if(!confirm('重新隨機抽選本輪投票物品？本輪已投的票、投票結果和由本輪投票決定的歸屬都會清除。'))return;
+  const k='r'+nowR(), u={req:null,[`pub/voteCfg/${k}/ids`]:null,[`pub/voteResult/${k}`]:null};
+  players().forEach(([i])=>u[`priv/${i}/ivote/${k}`]=u[`priv/${i}/msg`]=null);
+  entries(D.host.clues).forEach(([id,c])=>{if(c.won===k)u[`host/clues/${id}/to`]=u[`host/clues/${id}/won`]=null});
+  update(G(),u).then(sync).catch(fail)},
  resetAll:()=>{
   if(!confirm('所有線索、物品的發送對象、獲得者、公開狀態，以及蒐證與投票紀錄都會清除(包含手動發送的)。內容本身會保留。確定？'))return;
   const u={req:null,'pub/voteResult':null};
