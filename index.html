@@ -357,7 +357,7 @@ const views={
   return (P.showEnd?block(P.ending,P.ending?.title||'結局')+block(m.ending,m.ending?.title||'你的個人結局'):'')+block(m.res,'主持人給你的回覆');
  },
  admin:P=>`<div class="card">遊戲連結<br><small>${esc(gameUrl(gid))}</small><br>${btn('copy','複製連結')}<a href="${location.pathname}" style="color:var(--acc)">回遊戲列表</a></div>
-  <div class="card">測試清除<br>${btn('clearVotes','清空投票結果')}${btn('clearSearch','清空蒐證結果')}${btn('clearReads','清空閱讀紀錄')}</div>
+  <div class="card">測試清除<br>${btn('clearVotes','清空投票結果')}${btn('clearSearch','清空蒐證結果')}${btn('clearReads','清空閱讀紀錄')}${btn('resetAll','全部線索／物品恢復未分配')}</div>
   <div class="card">頁籤開關<br>${check('pub/useQa',P.useQa,'使用作答／玩家答案')}${check('pub/useScore',P.useScore,'使用分數頁籤')}${field('pub/scoreName',P.scoreName,'分數頁籤名稱(例：目前能力值)')}${check('pub/center',P.center,'故事背景文字置中')}${check('pub/useNames',P.useNames,'自訂輪次名稱')}</div>
   <div class="card">輪次設定${rounds(P).map(n=>roundCard(P,n)).join('')}${btn('addRound','新增輪次')}</div>
   <div class="card"><h3>劇本設定</h3>${field('pub/title',P.title,'標題')}${field('pub/story',P.story,'故事背景',1)}封面${upload('pub/cover',P.cover)}
@@ -497,6 +497,12 @@ const acts={
  video:url=>video(url),
  ivote:async id=>{if(!confirm('確定投這一項？'))return;try{await set(G('req/'+pid),{vote:id})}catch(e){fail(e)}},
  clearVotes:()=>{if(!confirm('清空所有投票紀錄與結果？'))return;const u={'pub/voteResult':null,req:null};players().forEach(([i])=>{u[`priv/${i}/vote`]=u[`priv/${i}/ivote`]=u[`priv/${i}/msg`]=null});entries(D.host.clues).forEach(([id,c])=>{if(c.won)u[`host/clues/${id}/to`]=u[`host/clues/${id}/won`]=null});update(G(),u).then(sync).catch(fail)},
+ resetAll:()=>{
+  if(!confirm('所有線索、物品的發送對象、獲得者、公開狀態，以及蒐證與投票紀錄都會清除(包含手動發送的)。內容本身會保留。確定？'))return;
+  const u={req:null,'pub/voteResult':null};
+  entries(D.host.clues).forEach(([id])=>['to','pub','won','drawn','drawnPub'].forEach(f=>u[`host/clues/${id}/${f}`]=null));
+  players().forEach(([i])=>['used','hidden','hiddenR','pending','pendingR','picked','subs','vote','ivote','msg'].forEach(f=>u[`priv/${i}/${f}`]=null));
+  editing=null;update(G(),u).then(sync).then(()=>alert('已全部恢復為未分配')).catch(fail)},
  clearSearch:()=>{if(!confirm('清空蒐證次數，並收回抽到的線索？'))return;const u={req:null};
   players().forEach(([i])=>{u[`priv/${i}/pending`]=u[`priv/${i}/subs`]=u[`priv/${i}/picked`]=u[`priv/${i}/used`]=u[`priv/${i}/hidden`]=u[`priv/${i}/hiddenR`]=u[`priv/${i}/pendingR`]=u[`priv/${i}/msg`]=null});
   entries(D.host.clues).forEach(([id,c])=>{const p=`host/clues/${id}/`;Object.keys(c.drawn||{}).forEach(i=>u[p+'to/'+i]=null);if(c.drawnPub)u[p+'pub']=u[p+'drawnPub']=null;if(c.drawn)u[p+'drawn']=null});
