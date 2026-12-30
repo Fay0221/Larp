@@ -146,7 +146,7 @@ function listen(path,key){ onValue(G(path),s=>{D[key]=s.val()||{};ready.add(key)
 function join(p){
   pid=p; listen('pub','pub');
   onValue(G('draw/'+pid),s=>{D.draw={[pid]:s.val()};render()},()=>{});
-  onValue(G('priv/'+pid),s=>{D.priv={[pid]:s.val()||{}};render()},()=>{});
+  onValue(G('priv/'+pid),s=>{D.priv={[pid]:s.val()||{}};loadWins();render()},()=>{});
   onValue(G('owner/'+pid),s=>{if(s.val()!==uid) location.reload()});
 }
 
@@ -234,7 +234,7 @@ function tile(id,c,note,body,vote){
   return det((vote?'v':'c')+id,false,`${fresh?'<span class="dot"></span>':''}${star?'★ ':''}<small>${esc(catLabel(c))}</small>${c.kind==='item'?'🎁 ':''}${esc(c.title||'(無標題)')}${note?`<small>${esc(note)}</small>`:''}${pic?img(pic.d):''}`,body+(isHost||vote?'':(c.egg?btn('egg','🥚 彩蛋',id):'')+(c.canPub&&!D.pub.shared?.[id]?btn('publish','公開這條線索',id,'main'):'')+btn('mark',star?'★ 取消標記':'☆ 標記',id)));
 }
 const preOk=c=>{const p=c.pre&&D.host.clues?.[c.pre];return !p||!free(p)};
-const drawable=c=>!c.noDraw&&nowR()>=(c.drawRound||0)&&!off(c.drawRound)&&preOk(c);
+const drawable=c=>!isReward(c)&&!c.noDraw&&nowR()>=(c.drawRound||0)&&!off(c.drawRound)&&preOk(c);
 // 題目清單：保留舊版的單一題目(q)
 const qList=v=>[...(v?.q?[['q',v.q,'q']]:[]),...entries(v?.qs).map(([id,q])=>[id,q,'qs/'+id])].map(([id,q,p])=>{const i=Object.keys(D.priv).find(k=>D.priv[k]===v);return [id,q,`priv/${i}/${p}`]});
 const optsOf=q=>q.type==='players'?players().map(x=>x[1].name):String(q.opts||'').split('\n').map(x=>x.trim()).filter(Boolean);
@@ -243,14 +243,16 @@ const hideLimit=r=>{const v=D.pub.hideRounds?.[r]||0;return v<0?Infinity:v};
 const hideLabel=r=>{const v=hideLimit(r);return v===Infinity?'隱藏不限':v?`可隱藏${v}張`:'一律公開'};
 // 未讀紀錄(存在玩家自己的瀏覽器)
 let readC=null;
+const readKey=()=>'read'+gid+pid+(D.pub.resetAt||'');
+let readK='';
 function readMap(){
-  if(!readC){try{readC=JSON.parse(localStorage.getItem('read'+gid+pid))}catch{} readC=readC||{}}
+  if(!readC||readK!==readKey()){readK=readKey();try{readC=JSON.parse(localStorage.getItem(readK))}catch{readC=null} readC=readC||{}}
   return readC;
 }
-function setRead(id){readMap()[id]=1;try{localStorage.setItem('read'+gid+pid,JSON.stringify(readC))}catch{}}
+function setRead(id){readMap()[id]=1;try{localStorage.setItem(readK,JSON.stringify(readC))}catch{}}
 function badge(t,P,mine){
   if(isHost) return '';
-  const own=entries(mine.clues);
+  const own=entries(myClues(mine));
   const l=t==='pubc'?entries({...P.clues,...P.shared}):t==='privc'?own.filter(x=>x[1].kind!=='item'&&!P.shared?.[x[0]]):t==='items'?own.filter(x=>x[1].kind==='item'):[];
   const n=l.filter(([id])=>!readMap()[id]).length;
   return n?`<span class="badge">${n}</span>`:'';
@@ -271,27 +273,30 @@ const dealerOff=()=>D.host.dealer&&!D.host.devices?.[D.host.dealer];
 function dealerCard(){
   return `<div class="card"><h3>派發裝置</h3><small>蒐證與物品投票只由打勾的那台處理。程式版本 V3</small>${entries(D.host.devices).map(([id,d])=>`<div>${id===D.host.dealer?'✅ ':''}${esc(d.name)}${id===dev?'［這台］':''} ${id===D.host.dealer?'<small>派發中</small>':btn('setDealer','改由這台派發',id)}</div>`).join('')}${dealerOff()?'<div>⚠️ 指定的裝置不在線，請改選一台。</div>':''}${btn('renameDev','幫這台命名')}</div>`;
 }
-// 彩蛋：成功訊息用「正確的線索組合」加密，沒組對就解不開
-const b64=a=>btoa(String.fromCharCode(...new Uint8Array(a))), unb64=t=>Uint8Array.from(atob(t),c=>c.charCodeAt(0));
-const keyOf=async ids=>crypto.subtle.importKey('raw',await crypto.subtle.digest('SHA-256',new TextEncoder().encode(gid+[...ids].sort().join('|'))),'AES-GCM',false,['encrypt','decrypt']);
-async function seal(ids,text){const iv=crypto.getRandomValues(new Uint8Array(12));return {iv:b64(iv),ct:b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},await keyOf(ids),new TextEncoder().encode(text)))}}
-async function unseal(ids,box){return new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(box.iv)},await keyOf(ids),unb64(box.ct)))}
-function solvedMap(){try{return JSON.parse(localStorage.getItem('egg'+gid+pid))||{}}catch{return {}}}
+// 彩蛋：答案由資料庫規則核對，答對才讀得到獎勵
+const norm=t=>String(t||'').trim().toLowerCase();
+const isReward=c=>Object.values(D.host.clues||{}).some(x=>x.egg&&x.eggReward&&D.host.clues[x.eggReward]===c);
+const myClues=m=>({...m.clues,...Object.fromEntries(Object.keys(m.eggs||{}).map(k=>D.win?.[k]?.card).filter(Boolean).map(c=>[c.id,c]))});
+function loadWins(){
+  const got=D.priv[pid]?.eggs||{}; D.win=D.win||{};
+  Object.keys(D.win).forEach(k=>{if(!got[k])delete D.win[k]});
+  Object.keys(got).filter(k=>!D.win[k]).forEach(k=>get(G('eggWin/'+k)).then(x=>{D.win[k]=x.val();render()}).catch(()=>{}));
+}
 function eggPopup(id){
-  const all={...D.priv[pid]?.clues,...D.pub.clues,...D.pub.shared}, egg=all[id]?.egg;
+  const m=D.priv[pid]||{}, all={...myClues(m),...D.pub.clues,...D.pub.shared}, egg=all[id]?.egg;
   if(!egg||document.getElementById('zoom')) return;
   const z=document.createElement('div'); z.id='zoom';
-  const done=solvedMap()[id];
-  z.innerHTML=`<div class="box card">${done?`<div class="text">🎉 ${esc(done)}</div>`:`<div class="text">${esc(egg.ask||'選擇要組合的線索')}</div>${entries(all).filter(([k])=>k!==id).map(([k,c])=>`<label><input type="checkbox" value="${esc(k)}"> ${esc(c.title||'(無標題)')}</label>`).join('')}<button class="main" data-go>組合</button>`}<button data-x>關閉</button></div>`;
+  const win=m.eggs?.[id]&&D.win?.[id];
+  const input=egg.type==='msg'?'<textarea data-ans placeholder="輸入你的答案"></textarea>':entries(all).filter(([k])=>k!==id).map(([k,c])=>`<label><input type="checkbox" value="${esc(k)}"> ${esc(c.title||'(無標題)')}</label>`).join('');
+  z.innerHTML=`<div class="box card">${win?`<div class="text">🎉 ${esc(win.msg||'彩蛋已解開')}</div>${win.card?`<p>獲得線索：${esc(win.card.title)}</p>`:''}`:`<div class="text">${esc(egg.ask||(egg.type==='msg'?'輸入答案':'選擇要組合的線索'))}</div>${input}<button class="main" data-go>送出</button>`}<button data-x>關閉</button></div>`;
   z.onclick=async e=>{
     if(e.target===z||e.target.closest('[data-x]')) return z.remove();
     if(!e.target.closest('[data-go]')) return;
-    const ids=[...z.querySelectorAll('input:checked')].map(x=>x.value);
-    if(!ids.length) return alert('請先選擇線索');
-    let msg;
-    try{msg=await unseal(ids,egg.box)}catch{return alert(egg.no||'組合不對，再想想看')}
-    try{localStorage.setItem('egg'+gid+pid,JSON.stringify({...solvedMap(),[id]:msg}))}catch{}
-    alert(msg); z.remove(); render();
+    const ans=egg.type==='msg'?norm(z.querySelector('[data-ans]').value):[...z.querySelectorAll('input:checked')].map(x=>x.value).sort().join('|');
+    if(!ans) return alert('請先作答');
+    try{await set(G(`priv/${pid}/eggs/${id}`),ans)}catch{return alert(egg.no||'不對喔，再想想看')}
+    try{const w=(await get(G('eggWin/'+id))).val()||{};D.win={...D.win,[id]:w};alert((w.msg||'彩蛋解開了！')+(w.card?'\n獲得線索：'+w.card.title:''))}catch(x){fail(x)}
+    z.remove(); render();
   };
   document.body.append(z);
 }
@@ -299,10 +304,10 @@ const clueList=o=>entries(o).length?`<div class="grid">${entries(o).map(([id,c])
 
 const views={
  pubc:P=>filtered({...P.clues,...P.shared}),
- privc:(P,m)=>filtered(Object.fromEntries(entries(m.clues).filter(x=>x[1].kind!=='item'&&!P.shared?.[x[0]]))),
- marks:(P,m)=>filtered(Object.fromEntries(entries({...m.clues,...P.clues,...P.shared}).filter(([id])=>m.marks?.[id]))),
+ privc:(P,m)=>filtered(Object.fromEntries(entries(myClues(m)).filter(x=>x[1].kind!=='item'&&!P.shared?.[x[0]]))),
+ marks:(P,m)=>filtered(Object.fromEntries(entries({...myClues(m),...P.clues,...P.shared}).filter(([id])=>m.marks?.[id]))),
  memo:(P,m)=>`<div class="card"><h3>我的筆記</h3>${field(`priv/${pid}/memo`,m.memo,'自由紀錄，只有你看得到',1)}${btn('memoSaved','儲存筆記','','main')}</div>`,
- items:(P,m)=>filtered(Object.fromEntries(entries(m.clues).filter(x=>x[1].kind==='item'))),
+ items:(P,m)=>filtered(Object.fromEntries(entries(myClues(m)).filter(x=>x[1].kind==='item'))),
  role(P,m){
   const show=list=>{const max=Math.max(0,...list.map(x=>x[1].round||0));return (id,b,extra='')=>det(id,(b.round||0)===max,esc(b.cat||(b.round?roundName(P,b.round)+'劇本':'基本劇本')),extra+`<div class="text">${esc(b.text)}</div>${att(b)}`)};
   if(!isHost){const l=byRound(m.roles),f=show(l);return readRounds(l).map(n=>`<div class="card">${esc(roundName(P,n))}劇本：${m.read?.['r'+n]?'✔ 已閱讀':btn('read','我已閱讀','r'+n,'main')}</div>`).join('')+(l.map(([id,b])=>f(id,b)).join('')||'<p><small>主持人尚未發放劇本</small></p>')+entries(P.allRoles).map(([i,a])=>det('all'+i,false,esc(a.name)+' 的完整劇本',byRound(a.blocks).map(([,b])=>`<div class="card">${b.cat?`<span class="tag">${esc(b.cat)}</span>`:''}<div class="text">${esc(b.text)}</div>${att(b)}</div>`).join(''))).join('')}
@@ -356,8 +361,9 @@ const views={
    ${item?inp('price','ep','價格')+inp('note','en','備註')+`<div>價格公開 ${sel('data-e="priceAt"',editing.priceAt,from('起',[['','不公開'],[0,'立即']]))}</div><div>獲得者 ${sel('data-e="owner"',editing.owner,[['','未獲得'],...ps])}</div>`:`<div>私下發給：${ps.map(([i,n])=>box('to:'+i,editing.to?.[i],n)).join('')}</div>`}
    <div>${box('pub',editing.pub,'立即公開')}</div><div>指定輪次公開 ${sel('data-e="pubRound"',editing.pubRound,from('起',[[0,'不指定']]))}</div>
    <div>可蒐證抽取 ${sel('data-e="drawRound"',editing.drawRound,from('起',[[0,'不限輪次']]))}</div>
-   <div>屬於哪位玩家(本人抽不到) ${sel('data-e="of"',editing.of,[['','無'],...ps])}</div><div>${box('noDraw',editing.noDraw,'不列入蒐證抽取(僅由主持人私下派發)')}</div><div>${box('ext',editing.ext,'這是延伸線索')}${editing.ext?`<div>它是哪一條線索的延伸(那條被抽出後才抽得到) ${sel('data-e="pre"',editing.pre,[['','請選擇'],...all.filter(x=>x[0]!==editing.id).map(([id,x])=>[id,x.title||'(無標題)'])])}</div>`:''}</div><div>${box('egg',editing.egg,'彩蛋線索')}</div>${editing.egg?`<div class="card">要和哪些線索組合(不含本條)${all.filter(x=>x[0]!==editing.id).map(([id,x])=>`<div>${box('combo:'+id,editing['combo:'+id],x.title||'(無標題)')}</div>`).join('')}
-   <textarea data-e="eggAsk" data-k="ga" placeholder="點開時的提示訊息">${esc(editing.eggAsk)}</textarea><textarea data-e="eggNo" data-k="gn" placeholder="組錯時的訊息">${esc(editing.eggNo)}</textarea><textarea data-e="eggYes" data-k="gy" placeholder="組對時的彩蛋訊息">${esc(editing.eggYes)}</textarea></div>`:''}${btn('saveClue','存檔並發送','','main')}${btn('cancel','取消')}</div>`};
+   <div>屬於哪位玩家(本人抽不到) ${sel('data-e="of"',editing.of,[['','無'],...ps])}</div><div>${box('noDraw',editing.noDraw,'不列入蒐證抽取(僅由主持人私下派發)')}</div><div>${box('ext',editing.ext,'這是延伸線索')}${editing.ext?`<div>它是哪一條線索的延伸(那條被抽出後才抽得到) ${sel('data-e="pre"',editing.pre,[['','請選擇'],...all.filter(x=>x[0]!==editing.id).map(([id,x])=>[id,x.title||'(無標題)'])])}</div>`:''}</div><div>${box('egg',editing.egg,'彩蛋線索')}</div>${editing.egg?`<div class="card">彩蛋類型 ${sel('data-e="eggType"',editing.eggType,[['','組合彩蛋(選線索)'],['msg','訊息彩蛋(輸入答案)']])}${editing.eggType==='msg'?`<input class="wide" data-e="eggKey" data-k="gk" placeholder="正確答案(不分大小寫)" value="${esc(editing.eggKey)}">`:`<div>要和哪些線索組合(不含本條)</div>${all.filter(x=>x[0]!==editing.id).map(([id,x])=>`<div>${box('combo:'+id,editing['combo:'+id],x.title||'(無標題)')}</div>`).join('')}`}
+   <div>答對獲得的線索卡 ${sel('data-e="eggReward"',editing.eggReward,[['','無'],...all.filter(x=>x[0]!==editing.id).map(([id,x])=>[id,x.title||'(無標題)'])])}</div>
+   <textarea data-e="eggAsk" data-k="ga" placeholder="按下彩蛋按鈕時的提示">${esc(editing.eggAsk)}</textarea><textarea data-e="eggNo" data-k="gn" placeholder="答錯時的訊息">${esc(editing.eggNo)}</textarea><textarea data-e="eggYes" data-k="gy" placeholder="答對時的訊息">${esc(editing.eggYes)}</textarea></div>`:''}${btn('saveClue','存檔並發送','','main')}${btn('cancel','取消')}</div>`};
   const list=all.filter(([,c])=>{
     const used=!free(c);
     return (!filter.cat||c.cat===filter.cat) && (!filter.sub||c.sub===filter.sub) && (!filter.kind||(c.kind||'clue')===filter.kind) && (!filter.st||(filter.st==='used')===used) && `${c.title||''} ${c.text||''} ${c.cat||''} ${c.sub||''}`.includes(filter.q);
@@ -368,7 +374,7 @@ const views={
    ${btn('newClue','新增','','main')}</div>${isNew?form():''}<div class="grid">`+list.map(([id,c])=>{
     if(editing?.id===id) return `<div class="full">${form()}</div>`;
     const who=ps.filter(([i])=>c.to?.[i]).map(x=>x[1]);
-    const status=[isPub(c)&&'已公開',c.pubRound&&!isPub(c)&&roundName(P,c.pubRound)+'公開',who.length&&(c.kind==='item'?'獲得者 ':'已發給 ')+who.join('、'),c.drawRound&&roundName(P,c.drawRound)+'起可抽',c.noDraw&&'不列入抽選',c.egg&&'🥚彩蛋',c.drawn&&'派發裝置 '+Object.values(c.drawn).map(v=>v===true?'舊版網頁':v).join('、'),c.pre&&D.host.clues[c.pre]&&'延伸自：'+D.host.clues[c.pre].title].filter(Boolean).join('／')||'未分配';
+    const status=[isPub(c)&&'已公開',c.pubRound&&!isPub(c)&&roundName(P,c.pubRound)+'公開',who.length&&(c.kind==='item'?'獲得者 ':'已發給 ')+who.join('、'),c.drawRound&&roundName(P,c.drawRound)+'起可抽',c.noDraw&&'不列入抽選',c.egg&&'🥚彩蛋'+(()=>{const w=ps.filter(([i])=>D.priv[i]?.eggs?.[id]).map(x=>x[1]);return w.length?'(已解開：'+w.join('、')+')':'(尚無人解開)'})(),isReward(c)&&'彩蛋獎勵(不列入抽選)',c.drawn&&'派發裝置 '+Object.values(c.drawn).map(v=>v===true?'舊版網頁':v).join('、'),c.pre&&D.host.clues[c.pre]&&'延伸自：'+D.host.clues[c.pre].title].filter(Boolean).join('／')||'未分配';
     return tile(id,c,status,`<button class="pen" data-act="editClue" data-arg="${id}" aria-label="編輯">✏️</button><span class="tag">${esc(c.cat||'未分類')}${c.sub?'／'+esc(c.sub):''}</span><h3>${c.kind==='item'?'🎁 ':''}${esc(c.title||'(無標題)')}</h3><small>${esc(status)}</small><div class="text">${esc(c.text)}</div>${c.price?`<div>價格：${esc(money(c.price))}</div>`:''}<small>${esc(c.note)}</small>${att(c)}${btn('delClue','刪除',id)}`)}).join('')+'</div>';
  },
  score:P=>{
@@ -419,7 +425,7 @@ const views={
 
 // 把主持人資料同步成玩家可讀的副本
 function sync(){
-  const u={}, pick=c=>({egg:c.egg&&c.eggBox?{ask:c.eggAsk||null,no:c.eggNo||null,box:c.eggBox}:null,cat:c.cat||null,sub:c.sub||null,files:c.files||null,img:c.img||null,kind:c.kind||null,note:c.note||null,price:revealed()||(c.priceAt!=null&&nowR()>=c.priceAt&&!off(c.priceAt))?c.price||null:null,text:c.text||null,title:c.title||null});
+  const u={}, pick=c=>({egg:c.egg?{type:c.eggType||null,ask:c.eggAsk||null,no:c.eggNo||null}:null,cat:c.cat||null,sub:c.sub||null,files:c.files||null,img:c.img||null,kind:c.kind||null,note:c.note||null,price:revealed()||(c.priceAt!=null&&nowR()>=c.priceAt&&!off(c.priceAt))?c.price||null:null,text:c.text||null,title:c.title||null});
   const all=entries(D.host.clues);
   u['pub/clues']=Object.fromEntries(all.filter(([,c])=>revealed()||isPub(c)).map(([k,c])=>[k,pick(c)]));
   players().forEach(([i])=>u[`priv/${i}/clues`]=Object.fromEntries(all.filter(([,c])=>c.to?.[i]&&(c.kind==='item'||!isPub(c))).map(([k,c])=>[k,{...pick(c),canPub:c.drawn?.[i]&&!c.noDraw&&!isPub(c)&&D.priv[i]?.pending!==k?true:null}])));
@@ -441,7 +447,7 @@ function sync(){
   const cats=[...new Set(all.map(x=>x[1].cat).filter(Boolean))];
   u['pub/search']=Object.values(groups); u['pub/bigCats']=cats;
   rounds(D.pub).forEach(n=>{const k='r'+n,c=D.pub.voteCfg?.[k];
-    let pool=c?.type==='item'?all.filter(([,x])=>x.cat===c.cat&&(x.won===k||(x.kind==='item'?!Object.keys(x.to||{}).length:free(x)))):[];
+    let pool=c?.type==='item'?all.filter(([,x])=>x.cat===c.cat&&(x.won===k||!isReward(x)&&(x.kind==='item'?!Object.keys(x.to||{}).length:free(x)))):[];
     if(c?.type==='item'&&c.count>0){
       const ids=Object.values(c.ids||{}).filter(id=>pool.some(x=>x[0]===id)).slice(0,c.count);
       const rest=pool.map(x=>x[0]).filter(id=>!ids.includes(id));
@@ -453,6 +459,8 @@ function sync(){
   });
   players().forEach(([i])=>u[`priv/${i}/scoreNote`]=sc?D.host.scoreNote?.[i]||null:null);
   u['pub/finalScores']=sc?Object.fromEntries(players().map(([i])=>[i,finalOf(i)])):null;
+  u['eggWin']=Object.fromEntries(all.filter(([,c])=>c.egg).map(([k,c])=>{const w=D.host.clues[c.eggReward];return [k,{msg:c.eggYes||null,card:w?{...pick(w),egg:null,id:c.eggReward}:null}]}));
+  all.forEach(([k,c])=>{if(c.egg&&!c.eggAns&&c.eggCombo)u[`host/clues/${k}/eggAns`]=Object.values(c.eggCombo).sort().join('|')});
   u['pub/allRoles']=revealed()?Object.fromEntries(players().map(([i,x])=>[i,{name:x.name,blocks:D.host.roles?.[i]||null}])):null;
   return update(G(),u);
 }
@@ -572,11 +580,13 @@ const acts={
   update(G(),u).then(sync).catch(fail)},
  resetAll:()=>{
   if(!confirm('所有線索、物品的發送對象、獲得者、公開狀態，以及蒐證與投票紀錄都會清除(包含手動發送的)。內容本身會保留。確定？'))return;
-  const u={draw:null,'pub/voteResult':null,'pub/shared':null};
+  const u={draw:null,'pub/voteResult':null,'pub/shared':null,'pub/resetAt':Date.now()};
+  players().forEach(([i])=>u[`priv/${i}/eggs`]=null);
   entries(D.host.clues).forEach(([id])=>['to','pub','won','drawn','drawnPub','hideR'].forEach(f=>u[`host/clues/${id}/${f}`]=null));
   players().forEach(([i])=>['used','hidden','hiddenR','pending','pendingR','picked','subs','vote','ivote','msg'].forEach(f=>u[`priv/${i}/${f}`]=null));
   editing=null;update(G(),u).then(sync).then(()=>alert('已全部恢復為未分配')).catch(fail)},
- clearSearch:()=>{if(!confirm('清空蒐證次數，並收回抽到的線索？'))return;const u={draw:null,'pub/shared':null};
+ clearSearch:()=>{if(!confirm('清空蒐證次數，並收回抽到的線索？'))return;const u={draw:null,'pub/shared':null,'pub/resetAt':Date.now()};
+  players().forEach(([i])=>u[`priv/${i}/eggs`]=null);
   players().forEach(([i])=>{u[`priv/${i}/pending`]=u[`priv/${i}/subs`]=u[`priv/${i}/picked`]=u[`priv/${i}/used`]=u[`priv/${i}/hidden`]=u[`priv/${i}/hiddenR`]=u[`priv/${i}/pendingR`]=u[`priv/${i}/msg`]=null});
   entries(D.host.clues).forEach(([id,c])=>{const p=`host/clues/${id}/`;Object.keys(c.drawn||{}).forEach(i=>u[p+'to/'+i]=null);if(c.drawnPub)u[p+'pub']=u[p+'drawnPub']=null;if(c.drawn)u[p+'drawn']=null;u[p+'hideR']=null});
   update(G(),u).then(sync).catch(fail)},
@@ -637,6 +647,7 @@ const acts={
   save('pub/voteResult/'+r,{n:out})},
  cancel:()=>{editing=null;render()},
  saveClue:async()=>{
+ 
   const {id,...c}=editing;
   if(!c.title?.trim()) return alert('請輸入線索標題');
   ['pubRound','drawRound'].forEach(k=>c[k]=Number(c[k])||null);
@@ -652,8 +663,10 @@ const acts={
   if(!c.ext)c.pre=null; delete c.ext;
   const combo=Object.keys(c).filter(k=>k.startsWith('combo:')&&c[k]).map(k=>k.slice(6));
   Object.keys(c).filter(k=>k.startsWith('combo:')).forEach(k=>delete c[k]);
-  if(c.egg&&(!combo.length||!c.eggYes?.trim())){alert('彩蛋需要選組合線索，並填寫組對時的訊息');return}
-  c.eggCombo=c.egg?combo:null; c.eggBox=c.egg?await seal(combo,c.eggYes):null;
+  const msgEgg=c.eggType==='msg';
+  if(c.egg&&(msgEgg?!norm(c.eggKey):!combo.length)){alert(msgEgg?'請填寫正確答案':'請選擇組合線索');return}
+  c.eggCombo=c.egg&&!msgEgg?combo:null; c.eggBox=null;
+  c.eggAns=c.egg?(msgEgg?norm(c.eggKey):[...combo].sort().join('|')):null;
   editing=null;save('host/clues/'+id,c);render();
  },
  copy:()=>navigator.clipboard.writeText(gameUrl(gid)).then(()=>alert('已複製')),
@@ -695,7 +708,7 @@ function video(url){
   v.controls=true;v.allowFullscreen=true;v.style.cssText='width:100%;height:70vh;margin-top:70px;border:0';
   z.querySelector('button').onclick=()=>z.remove();z.append(v);document.body.append(z);
 }
-function openClue(c){editing=c;['et','ec','es','ex','ep','en','qt','qo','qk','nt','nx','ga','gn','gy'].forEach(k=>delete drafts[k]);render()}
+function openClue(c){editing=c;['et','ec','es','ex','ep','en','qt','qo','qk','nt','nx','ga','gn','gy','gk'].forEach(k=>delete drafts[k]);render()}
 function zoom(src){
   const z=document.createElement('div');z.id='zoom';
   z.innerHTML='<button>關閉</button><img alt="">';
@@ -710,7 +723,7 @@ app.addEventListener('click',e=>{if(e.target.tagName==='IMG') return zoom(e.targ
   const sm=e.target.closest('summary');
   if(sm){const x=sm.parentElement;folds[x.dataset.id]=!x.open;try{localStorage.setItem('fold'+gid,JSON.stringify(folds))}catch{}
     // 點開線索就算讀過，重畫以更新紅點
-    if(!isHost&&!x.open&&x.dataset.id.startsWith('c')&&x.parentElement.classList.contains('grid')){e.preventDefault();const id=x.dataset.id.slice(1);setRead(id);render();if(!solvedMap()[id])eggPopup(id)}
+    if(!isHost&&!x.open&&x.dataset.id.startsWith('c')&&x.parentElement.classList.contains('grid')){e.preventDefault();setRead(x.dataset.id.slice(1));render()}
     return}const b=e.target.closest('[data-act]');if(b)acts[b.dataset.act](b.dataset.arg)});
 app.addEventListener('input',e=>{if(editing&&e.target.dataset.e&&e.target.type!=='checkbox')editing[e.target.dataset.e]=e.target.value;if(e.target.dataset.k)drafts[e.target.dataset.k]=e.target.value});
 app.addEventListener('compositionstart',()=>composing=true);
