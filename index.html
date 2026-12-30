@@ -293,7 +293,7 @@ const views={
   if(!on) return results;
   if(!item) return `<div class="card">${m.vote?.[r]?'你投給了 '+esc(name(m.vote[r])):'請投一票<br>'+players().map(([i,x])=>btn('vote',x.name,i)).join('')}</div>`+results;
   const mine=m.ivote?.[r]||{}, left=per-Object.keys(mine).length, wait=D.req?.[pid];
-  return `<div class="card"><span class="tag">剩 ${Math.max(left,0)} 票</span>${wait?'處理中(需主持人在線)':esc(m.msg)}</div>`+'<div class="grid">'+opts.map(o=>tile(o.id,o,mine[o.id]?'已投':o.full?'已達上限':'',att(o)+(mine[o.id]||o.full||left<1?'':`<br><button class="main" data-act="ivote" data-arg="${o.id}" ${wait?'disabled':''}>投給這項</button>`),true)).join('')+'</div>'+results;
+  return `<div class="card"><span class="tag">剩 ${Math.max(left,0)} 票</span>${wait?'處理中(需主持人在線)':esc(m.msg)}</div>`+'<div class="grid">'+opts.filter(o=>!o.done).map(o=>tile(o.id,o,mine[o.id]?'已投':o.full?'已達上限':'',att(o)+(mine[o.id]||o.full||left<1?'':`<br><button class="main" data-act="ivote" data-arg="${o.id}" ${wait?'disabled':''}>投給這項</button>`),true)).join('')+'</div>'+results;
  },
  hostc(P){
   const all=entries(D.host.clues), cats=[...new Set(all.map(x=>x[1].cat).filter(Boolean))];
@@ -391,7 +391,7 @@ function sync(){
   const cats=[...new Set(all.map(x=>x[1].cat).filter(Boolean))];
   u['pub/search']=Object.values(groups); u['pub/bigCats']=cats;
   rounds(D.pub).forEach(n=>{const k='r'+n,c=D.pub.voteCfg?.[k];
-    let pool=c?.type==='item'?all.filter(([,x])=>x.cat===c.cat):[];
+    let pool=c?.type==='item'?all.filter(([,x])=>x.cat===c.cat&&(x.won===k||(x.kind==='item'?!Object.keys(x.to||{}).length:free(x)))):[];
     if(c?.type==='item'&&c.count>0){
       const ids=Object.values(c.ids||{}).filter(id=>pool.some(x=>x[0]===id)).slice(0,c.count);
       const rest=pool.map(x=>x[0]).filter(id=>!ids.includes(id));
@@ -399,7 +399,7 @@ function sync(){
       if(String(ids)!==String(Object.values(c.ids||{})))u[`pub/voteCfg/${k}/ids`]=ids;
       pool=pool.filter(x=>ids.includes(x[0]));
     }
-    u['pub/voteOpts/'+k]=c?.type==='item'?pool.map(([id,x])=>({full:c.cap>0&&voters(k,id)>=c.cap,id,title:x.title||'',files:filesOf(x).filter(f=>f.d.startsWith('data:image/'))})):null;
+    u['pub/voteOpts/'+k]=c?.type==='item'?pool.map(([id,x])=>({done:Object.keys(x.to||{}).length>0||null,full:c.cap>0&&voters(k,id)>=c.cap,id,title:x.title||'',files:filesOf(x).filter(f=>f.d.startsWith('data:image/'))})):null;
   });
   players().forEach(([i])=>u[`priv/${i}/scoreNote`]=sc?D.host.scoreNote?.[i]||null:null);
   u['pub/finalScores']=sc?Object.fromEntries(players().map(([i])=>[i,finalOf(i)])):null;
@@ -428,7 +428,7 @@ async function serve(){
   }
   if(q.vote){
     const c=P.voteCfg?.[r]||{}, mine=m.ivote?.[r]||{};
-    if(P.voteRounds?.[r]&&!mine[q.vote]&&Object.keys(mine).length<(c.per||1)&&D.host.clues?.[q.vote]?.cat===c.cat&&!(c.cap>0&&voters(r,q.vote)>=c.cap)){u[`priv/${i}/ivote/${r}/${q.vote}`]=true;u[`priv/${i}/msg`]='投票成功'}
+    if(P.voteRounds?.[r]&&!mine[q.vote]&&Object.keys(mine).length<(c.per||1)&&D.host.clues?.[q.vote]?.cat===c.cat&&!Object.keys(D.host.clues[q.vote].to||{}).length&&!(c.cap>0&&voters(r,q.vote)>=c.cap)){u[`priv/${i}/ivote/${r}/${q.vote}`]=true;u[`priv/${i}/msg`]='投票成功'}
     else u[`priv/${i}/msg`]='投票失敗(可能已達上限)';
     try{await update(G(),u);await sync()}catch(e){busy=false;return fail(e)}
     busy=false;return serve();
@@ -496,7 +496,7 @@ const acts={
  saveRole:()=>{const {role,id,...b}=editing;b.round=Number(b.round)||0;b.noAck=b.ack?null:true;delete b.ack;editing=null;save(`host/roles/${role}/${id}`,b);if(!b.noAck)save(`priv/${role}/read/r${b.round||1}`,null);render()},
  video:url=>video(url),
  ivote:async id=>{if(!confirm('確定投這一項？'))return;try{await set(G('req/'+pid),{vote:id})}catch(e){fail(e)}},
- clearVotes:()=>{if(!confirm('清空所有投票紀錄與結果？'))return;const u={'pub/voteResult':null,req:null};players().forEach(([i])=>{u[`priv/${i}/vote`]=u[`priv/${i}/ivote`]=u[`priv/${i}/msg`]=null});update(G(),u).then(sync).catch(fail)},
+ clearVotes:()=>{if(!confirm('清空所有投票紀錄與結果？'))return;const u={'pub/voteResult':null,req:null};players().forEach(([i])=>{u[`priv/${i}/vote`]=u[`priv/${i}/ivote`]=u[`priv/${i}/msg`]=null});entries(D.host.clues).forEach(([id,c])=>{if(c.won)u[`host/clues/${id}/to`]=u[`host/clues/${id}/won`]=null});update(G(),u).then(sync).catch(fail)},
  clearSearch:()=>{if(!confirm('清空蒐證次數，並收回抽到的線索？'))return;const u={req:null};
   players().forEach(([i])=>{u[`priv/${i}/pending`]=u[`priv/${i}/subs`]=u[`priv/${i}/picked`]=u[`priv/${i}/used`]=u[`priv/${i}/hidden`]=u[`priv/${i}/hiddenR`]=u[`priv/${i}/pendingR`]=u[`priv/${i}/msg`]=null});
   entries(D.host.clues).forEach(([id,c])=>{const p=`host/clues/${id}/`;Object.keys(c.drawn||{}).forEach(i=>u[p+'to/'+i]=null);if(c.drawnPub)u[p+'pub']=u[p+'drawnPub']=null;if(c.drawn)u[p+'drawn']=null});
@@ -561,7 +561,7 @@ const acts={
   const cur=D.host.clues?.[id];
   if(cur){const added=Object.keys(cur.to||{}).filter(i=>!(c.base||[]).includes(i));
     if(added.length)c.to={...c.to,...Object.fromEntries(added.map(i=>[i,true]))};
-    c.drawn=cur.drawn||null;c.drawnPub=cur.drawnPub||null;if(cur.drawnPub&&added.length)c.pub=true}
+    c.won=cur.won||null;c.drawn=cur.drawn||null;c.drawnPub=cur.drawnPub||null;if(cur.drawnPub&&added.length)c.pub=true}
   delete c.base;
   if(!c.ext)c.pre=null; delete c.ext;
   editing=null;save('host/clues/'+id,c);render();
@@ -637,7 +637,7 @@ document.addEventListener('click',e=>{
 app.addEventListener('change',async e=>{
   const t=e.target,d=t.dataset;
   if('pf' in d){pf[d.pf]=t.value;if(d.pf==='v')pf.s='';render()}
-  else if(d.own!=null){save(`host/clues/${d.own}/to`,t.value?{[t.value]:true}:null)}
+  else if(d.own!=null){update(G(),{[`host/clues/${d.own}/to`]:t.value?{[t.value]:true}:null,[`host/clues/${d.own}/won`]:t.value?'r'+nowR():null}).then(sync).catch(fail)}
   else if('note' in d){noteCat=t.value;render()}
   else if(d.e){
     if(editing&&t.type==='checkbox'){const [k,i]=d.e.split(':');if(k==='to'){editing.to={...editing.to,[i]:t.checked||null}}else editing[d.e]=t.checked||null}
