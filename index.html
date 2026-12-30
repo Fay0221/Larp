@@ -51,6 +51,8 @@ label{display:inline-block;margin-right:10px}
 .grid details[open],.grid>.full{grid-column:1/-1}
 .grid details[open]>summary img{display:none}
 #app .grid details[open] img{width:100%;height:auto;object-fit:contain}
+.badge{display:inline-block;min-width:18px;line-height:18px;border-radius:9px;background:#e53935;color:#fff;font-size:11px;margin-left:4px;padding:0 5px}
+.dot{float:right;width:10px;height:10px;border-radius:50%;background:#e53935}
 </style>
 </head>
 <body>
@@ -170,7 +172,7 @@ function render(){
   <div class="center">${esc(roundName(P,nowR()))}（共 ${onList(P).length} 輪）${isHost?'<br>'+btn('round','上一輪',-1)+btn('round','下一輪',1,'main'):''}</div>
   ${roundInfo(P,'r'+nowR())}${memoBox(nowR())}
   ${views[tab](P,mine,last)}
-  <nav>${tabs.map(t=>btn('tab',t[1],t[0],tab===t[0]?'on':'')).join('')}</nav>`;
+  <nav>${tabs.map(t=>btn('tab',t[1],t[0],tab===t[0]?'on':'').replace('</button>',badge(t[0],P,mine)+'</button>')).join('')}</nav>`;
   const nav=app.querySelector('nav'); if(nav) nav.scrollLeft=navX;
   app.querySelectorAll('[data-k]').forEach(e=>{
     if(e.dataset.k in drafts) e.value=drafts[e.dataset.k];
@@ -219,7 +221,8 @@ const catLabel=c=>[c.cat,c.sub].filter(Boolean).join('／');
 function tile(id,c,note,body,vote){
   const pic=filesOf(c).find(f=>f.d.startsWith('data:image/'));
   const star=!vote&&!isHost&&D.priv[pid]?.marks?.[id];
-  return det((vote?'v':'c')+id,false,`${star?'★ ':''}<small>${esc(catLabel(c))}</small>${c.kind==='item'?'🎁 ':''}${esc(c.title||'(無標題)')}${note?`<small>${esc(note)}</small>`:''}${pic?img(pic.d):''}`,body+(isHost||vote?'':btn('mark',star?'★ 取消標記':'☆ 標記',id)));
+  const fresh=!vote&&!isHost&&!readMap()[id];
+  return det((vote?'v':'c')+id,false,`${fresh?'<span class="dot"></span>':''}${star?'★ ':''}<small>${esc(catLabel(c))}</small>${c.kind==='item'?'🎁 ':''}${esc(c.title||'(無標題)')}${note?`<small>${esc(note)}</small>`:''}${pic?img(pic.d):''}`,body+(isHost||vote?'':btn('mark',star?'★ 取消標記':'☆ 標記',id)));
 }
 const preOk=c=>{const p=c.pre&&D.host.clues?.[c.pre];return !p||!free(p)};
 const drawable=c=>!c.noDraw&&nowR()>=(c.drawRound||0)&&!off(c.drawRound)&&preOk(c);
@@ -229,6 +232,20 @@ const optsOf=q=>q.type==='players'?players().map(x=>x[1].name):String(q.opts||''
 // 各輪可隱藏張數：-1 表示不限
 const hideLimit=r=>{const v=D.pub.hideRounds?.[r]||0;return v<0?Infinity:v};
 const hideLabel=r=>{const v=hideLimit(r);return v===Infinity?'隱藏不限':v?`可隱藏${v}張`:'一律公開'};
+// 未讀紀錄(存在玩家自己的瀏覽器)
+let readC=null;
+function readMap(){
+  if(!readC){try{readC=JSON.parse(localStorage.getItem('read'+gid+pid))}catch{} readC=readC||{}}
+  return readC;
+}
+function setRead(id){readMap()[id]=1;try{localStorage.setItem('read'+gid+pid,JSON.stringify(readC))}catch{}}
+function badge(t,P,mine){
+  if(isHost) return '';
+  const own=entries(mine.clues);
+  const l=t==='pubc'?entries(P.clues):t==='privc'?own.filter(x=>x[1].kind!=='item'):t==='items'?own.filter(x=>x[1].kind==='item'):[];
+  const n=l.filter(([id])=>!readMap()[id]).length;
+  return n?`<span class="badge">${n}</span>`:'';
+}
 const clueList=o=>entries(o).length?`<div class="grid">${entries(o).map(([id,c])=>tile(id,c,'',block(c,c.title,catLabel(c)))).join('')}</div>`:'<p><small>目前還沒有線索</small></p>';
 
 const views={
@@ -601,7 +618,10 @@ function zoom(src){
 
 app.addEventListener('click',e=>{if(e.target.tagName==='IMG') return zoom(e.target.src);
   const sm=e.target.closest('summary');
-  if(sm){const x=sm.parentElement;folds[x.dataset.id]=!x.open;try{localStorage.setItem('fold'+gid,JSON.stringify(folds))}catch{}return}const b=e.target.closest('[data-act]');if(b)acts[b.dataset.act](b.dataset.arg)});
+  if(sm){const x=sm.parentElement;folds[x.dataset.id]=!x.open;try{localStorage.setItem('fold'+gid,JSON.stringify(folds))}catch{}
+    // 點開線索就算讀過，重畫以更新紅點
+    if(!isHost&&!x.open&&x.dataset.id.startsWith('c')&&x.parentElement.classList.contains('grid')){e.preventDefault();setRead(x.dataset.id.slice(1));render()}
+    return}const b=e.target.closest('[data-act]');if(b)acts[b.dataset.act](b.dataset.arg)});
 app.addEventListener('input',e=>{if(editing&&e.target.dataset.e&&e.target.type!=='checkbox')editing[e.target.dataset.e]=e.target.value;if(e.target.dataset.k)drafts[e.target.dataset.k]=e.target.value});
 app.addEventListener('compositionstart',()=>composing=true);
 app.addEventListener('compositionend',()=>{composing=false;if(pending)setTimeout(render)});
