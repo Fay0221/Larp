@@ -53,6 +53,7 @@ label{display:inline-block;margin-right:10px}
 #app .grid details[open] img{width:100%;height:auto;object-fit:contain}
 .badge{display:inline-block;min-width:18px;line-height:18px;border-radius:9px;background:#e53935;color:#fff;font-size:11px;margin-left:4px;padding:0 5px}
 .dot{float:right;width:10px;height:10px;border-radius:50%;background:#e53935}
+button:disabled{opacity:.35;cursor:default}
 </style>
 </head>
 <body>
@@ -103,7 +104,11 @@ let folds={},jump='';
 const det=(id,def,sum,body)=>`<details class="card" data-id="${id}" ${(folds[id]??def)?'open':''}><summary>${sum}</summary>${body}</details>`;
 const sel=(attr,cur,list)=>`<select ${attr}>${list.map(([v,l])=>`<option value="${esc(v)}" ${String(cur??'')===String(v)?'selected':''}>${esc(l)}</option>`).join('')}</select>`;
 const money=v=>{const t=String(v).replace(/,/g,'').trim();return t&&Number.isFinite(Number(t))?Number(t).toLocaleString('en-US'):v};
-const ofP=c=>c.of||players().find(x=>x[1].name===c.cat)?.[0];
+const ofP=c=>{
+  if(c.of) return c.of;
+  const same=v=>players().find(x=>String(x[1].name||'').trim()===String(v||'').trim())?.[0];
+  return same(c.sub)||same(c.cat);
+};
 const catsOf=r=>Object.values(D.pub.searchCats?.[r]||{});
 const revealed=()=>!!D.pub.revealRounds?.['r'+nowR()];
 const subOf=c=>c.sub||c.cat;
@@ -261,7 +266,7 @@ function register(){
 }
 const dealerOff=()=>D.host.dealer&&!D.host.devices?.[D.host.dealer];
 function dealerCard(){
-  return `<div class="card"><h3>派發裝置</h3><small>蒐證與物品投票只由打勾的那台處理。程式版本 V2</small>${entries(D.host.devices).map(([id,d])=>`<div>${id===D.host.dealer?'✅ ':''}${esc(d.name)}${id===dev?'［這台］':''} ${id===D.host.dealer?'<small>派發中</small>':btn('setDealer','改由這台派發',id)}</div>`).join('')}${dealerOff()?'<div>⚠️ 指定的裝置不在線，請改選一台。</div>':''}${btn('renameDev','幫這台命名')}</div>`;
+  return `<div class="card"><h3>派發裝置</h3><small>蒐證與物品投票只由打勾的那台處理。程式版本 V3</small>${entries(D.host.devices).map(([id,d])=>`<div>${id===D.host.dealer?'✅ ':''}${esc(d.name)}${id===dev?'［這台］':''} ${id===D.host.dealer?'<small>派發中</small>':btn('setDealer','改由這台派發',id)}</div>`).join('')}${dealerOff()?'<div>⚠️ 指定的裝置不在線，請改選一台。</div>':''}${btn('renameDev','幫這台命名')}</div>`;
 }
 const clueList=o=>entries(o).length?`<div class="grid">${entries(o).map(([id,c])=>tile(id,c,'',block(c,c.title,catLabel(c)))).join('')}</div>`:'<p><small>目前還沒有線索</small></p>';
 
@@ -287,15 +292,15 @@ const views={
   if(isHost){
    if(!P.searchRounds?.[r]) return '<p><small>本輪不是蒐證環節(到「管理」的輪次設定)</small></p>';
    const q=P.quota?.[r]||0;
-   return `<div class="card"><h3>${esc(roundName(P,nowR()))}蒐證進度</h3>${P.searchRounds?.[r]?'':'<small>本輪不是蒐證輪次(到「管理」的輪次設定)</small>'}<small>蒐證期間請保持此頁面開啟。</small></div>`+players().map(([i,x])=>{const u=D.priv[i]?.used?.[r]||0;return `<div class="card">${esc(x.name)}：已抽 ${u} 張／未抽 ${Math.max(q-u,0)} 張${D.priv[i]?.pending?'（尚未決定是否公開）':''}</div>`}).join('')+list.map(c=>`<small>${esc(c.cat)}／${esc(c.name)}：剩 ${c.n} 條　</small>`).join('');
+   return `<div class="card"><h3>${esc(roundName(P,nowR()))}蒐證進度</h3>${P.searchRounds?.[r]?'':'<small>本輪不是蒐證輪次(到「管理」的輪次設定)</small>'}<small>蒐證期間請保持此頁面開啟。</small></div>`+players().map(([i,x])=>{const u=D.priv[i]?.used?.[r]||0;return `<div class="card">${esc(x.name)}：已抽 ${u} 張／未抽 ${Math.max(q-u,0)} 張${D.priv[i]?.pending?'（尚未決定是否公開）':''}</div>`}).join('')+list.map(c=>`<small>${esc(c.cat)}／${esc(c.name)}：剩 ${c.n} 條${entries(c.own).map(([k,n])=>`（屬於${esc(P.players?.[k]?.name||'已刪除的玩家')} ${n} 條）`).join('')}<br></small>`).join('');
   }
   const left=Math.max((P.quota?.[r]||0)-(m.used?.[r]||0),0), hide=Math.max(hideLimit(r)-(m.hiddenR?.[r]||0),0), wait=D.draw?.[pid];
-  const head=`<div class="card"><span class="tag">本輪可抽 ${left}</span>${hideLimit(r)?`<span class="tag">本輪可隱藏 ${hide===Infinity?'不限':hide}</span>`:''}<h3>蒐證</h3><small>${wait?'派發中，請稍候(需主持人在線)':esc(m.msg)}</small></div>`;
+  const head=`<div class="card"><span class="tag">本輪可抽 ${left}</span><small style="float:left">V3</small>${hideLimit(r)?`<span class="tag">本輪可隱藏 ${hide===Infinity?'不限':hide}</span>`:''}<h3>蒐證</h3><small>${wait?'派發中，請稍候(需主持人在線)':esc(m.msg)}</small></div>`;
   const pend=m.pending&&m.clues?.[m.pending];
   const ask=m.pending?`${block(pend,pend?.title,pend?.cat)}<div class="card">要公開這條線索嗎？<br>${btn('decide','公開','1','main')}${btn('decide','隱藏','')}</div>`
    :picking?`<div class="card">確認搜索「${esc(picking.split('|')[1])}」？<br>${btn('draw','確認搜索','','main')}${btn('pick','取消','')}</div>`:'';
   const done=Object.values(m.subs?.[r]||{}), picked=Object.keys(m.picked?.[r]||{}), avail=c=>c.n-[pid,...picked].reduce((t,k)=>t+(c.own?.[k]||0),0);
-  return head+ask+list.filter(c=>catsOf(r).includes(c.cat)&&(done.includes(c.cat+'|'+c.name)||avail(c)>0)).map(c=>`<button class="wide" data-act="pick" data-arg="${esc(c.cat+'|'+c.name)}" ${!left||wait||m.pending||avail(c)<1||done.includes(c.cat+'|'+c.name)?'disabled':''}>${esc(c.name)}${done.includes(c.cat+'|'+c.name)?'(本輪已選)':''}</button>`).join('');
+  return head+ask+(!left?'<p><small>本輪搜索次數已用完</small></p>':m.pending?'':list.filter(c=>catsOf(r).includes(c.cat)&&(done.includes(c.cat+'|'+c.name)||avail(c)>0)).map(c=>`<button class="wide" data-act="pick" data-arg="${esc(c.cat+'|'+c.name)}" ${!left||wait||m.pending||avail(c)<1||done.includes(c.cat+'|'+c.name)?'disabled':''}>${esc(c.name)}${done.includes(c.cat+'|'+c.name)?'(本輪已選)':''}</button>`).join('')||'<p><small>目前沒有可搜索的項目</small></p>');
  },
  vote(P,m){
   const r='r'+nowR(), on=P.voteRounds?.[r], cfg=P.voteCfg?.[r]||{}, item=cfg.type==='item', name=i=>P.players?.[i]?.name;
@@ -486,7 +491,7 @@ async function save(path,v){
   try{
     await set(G(path),v);
     if(path==='pub/title') await set(ref(db,'index/'+gid),{title:v||''});
-    if(/^host\/(clues|endings|chosen|roles)|showEnd|searchOn|voteCfg|voteRounds|revealRounds|scoreNote|showScore|scores|scoreMode|formula/.test(path)) await sync();
+    if(/^host\/(clues|endings|chosen|roles)|showEnd|searchOn|voteCfg|voteRounds|revealRounds|scoreNote|showScore|scores|scoreMode|formula|players/.test(path)) await sync();
   }catch(e){fail(e)}
 }
 function newCode(){
@@ -593,7 +598,7 @@ const acts={
  del:p=>confirm('確定刪除？')&&save(p,null),
  rmFile:a=>{const [p,j]=a.split('|');setFiles(p,filesOf(p==='@e'?editing:at(p.replace(/\/files$/,''))).filter((_,n)=>n!=j))},
  toggleCat:async a=>{const k=a.indexOf('|'),n=a.slice(0,k),c=a.slice(k+1),l=catsOf('r'+n);await save('pub/searchCats/r'+n,l.includes(c)?l.filter(x=>x!==c):[...l,c]);sync()},
- pick:c=>{picking=c;render()},
+ pick:c=>{picking=c;render();if(c)app.querySelector('[data-act=draw]')?.scrollIntoView({block:'center'})},
  decide:async open=>{try{await set(G('draw/'+pid),{decide:true,open:!!open})}catch(e){fail(e)}},
  draw:async()=>{const [cat,sub]=picking.split('|');picking='';try{await set(G('draw/'+pid),{cat,sub})}catch(e){fail(e)}render()},
  vote:async i=>{if(!confirm('確定投給 '+D.pub.players[i].name+'？送出後不能改'))return;try{await set(G(`priv/${pid}/vote/r${D.pub.round||1}`),i)}catch(e){fail(e)}},
