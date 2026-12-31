@@ -324,9 +324,13 @@ const views={
  search(P,m){
   const r='r'+(P.round||1), list=Object.values(P.search||{});
   if(isHost){
-   if(!P.searchRounds?.[r]) return '<p><small>本輪不是蒐證環節(到「管理」的輪次設定)</small></p>';
-   const q=P.quota?.[r]||0;
-   return `<div class="card"><h3>${esc(roundName(P,nowR()))}蒐證進度</h3>${P.searchRounds?.[r]?'':'<small>本輪不是蒐證輪次(到「管理」的輪次設定)</small>'}<small>蒐證期間請保持此頁面開啟。</small></div>`+players().map(([i,x])=>{const u=D.priv[i]?.used?.[r]||0;return `<div class="card">${esc(x.name)}：已抽 ${u} 張／未抽 ${Math.max(q-u,0)} 張${D.priv[i]?.pending?'（尚未決定是否公開）':''}</div>`}).join('')+list.map(c=>`<small>${esc(c.cat)}／${esc(c.name)}：剩 ${c.n} 條${entries(c.own).map(([k,n])=>`（屬於${esc(P.players?.[k]?.name||'已刪除的玩家')} ${n} 條）`).join('')}<br></small>`).join('');
+   const on_=P.searchRounds?.[r], q=P.quota?.[r]||0;
+   return `<div class="card"><h3>${esc(roundName(P,nowR()))}蒐證進度</h3><small>${on_?'蒐證期間請保持此頁面開啟。':'本輪不是蒐證環節，以下只列隱藏中的線索。'}點人名可展開。</small></div>`+players().map(([i,x])=>{
+    const u=D.priv[i]?.used?.[r]||0, pend=D.priv[i]?.pending;
+    const hid=entries(D.host.clues).filter(([,c])=>c.drawn?.[i]&&c.to?.[i]&&!isPub(c));
+    return det('h'+i,false,`${esc(x.name)}：${on_?`已抽 ${u} 張／未抽 ${Math.max(q-u,0)} 張｜`:''}目前隱藏 ${hid.length} 條`,
+      hid.map(([id,c])=>`<div class="card"><span class="tag">${esc(catLabel(c))}</span><h3>${esc(c.title)}</h3>${pend===id?'<small>玩家尚未決定是否公開</small>':''}<div class="text">${esc(c.text)}</div>${att(c)}${btn('forcePub','強制公開',id+'|'+i,'main')}</div>`).join('')||'<small>沒有隱藏的線索</small>').replace('class="card"','class="card auto"');
+   }).join('')+list.map(c=>`<small>${esc(c.cat)}／${esc(c.name)}：剩 ${c.n} 條${entries(c.own).map(([k,n])=>`（屬於${esc(P.players?.[k]?.name||'已刪除的玩家')} ${n} 條）`).join('')}<br></small>`).join('');
   }
   const left=Math.max((P.quota?.[r]||0)-(m.used?.[r]||0),0), hide=Math.max(hideLimit(r)-(m.hiddenR?.[r]||0),0), wait=D.draw?.[pid];
   const head=`<div class="card"><span class="tag">本輪可抽 ${left}</span><small style="float:left">V3</small>${hideLimit(r)?`<span class="tag">本輪可隱藏 ${hide===Infinity?'不限':hide}</span>`:''}<h3>蒐證</h3><small>${wait?'派發中，請稍候(需主持人在線)':esc(m.msg)}</small></div>`;
@@ -622,6 +626,10 @@ const acts={
  egg:id=>eggPopup(id),
  copyCode:i=>copyText(`${D.pub.title||'劇本殺'}\n${inviteLine(i)}\n網址：${gameUrl(gid)}`),
  copyAll:()=>copyText(`${D.pub.title||'劇本殺'}\n網址：${gameUrl(gid)}\n\n${players().map(([i])=>inviteLine(i)).join('\n')}`),
+ forcePub:a=>{const [id,i]=a.split('|');if(!confirm('強制公開後所有玩家都看得到，確定？'))return;
+  const u={[`host/clues/${id}/pub`]:true,[`host/clues/${id}/drawnPub`]:true};
+  if(D.priv[i]?.pending===id)u[`priv/${i}/pending`]=u[`priv/${i}/pendingR`]=null;
+  folds['h'+i]=true;update(G(),u).then(sync).catch(fail)},
  mark:id=>set(G(`priv/${pid}/marks/${id}`),D.priv[pid]?.marks?.[id]?null:true).catch(fail),
  memoSaved:()=>alert('筆記已儲存'),
  read:id=>set(G(`priv/${pid}/read/${id}`),true).catch(fail),
@@ -739,7 +747,7 @@ try{folds=JSON.parse(localStorage.getItem('fold'+gid))||{}}catch{}
 // 點到別處就收合線索小卡
 document.addEventListener('click',e=>{
   if(e.target.closest('#zoom')) return;
-  document.querySelectorAll('.grid details[open]').forEach(d=>{if(!d.contains(e.target)){d.open=false;folds[d.dataset.id]=false}});
+  document.querySelectorAll('.grid details[open],details.auto[open]').forEach(d=>{if(!d.contains(e.target)){d.open=false;folds[d.dataset.id]=false}});
 },true);
 app.addEventListener('change',async e=>{
   const t=e.target,d=t.dataset;
