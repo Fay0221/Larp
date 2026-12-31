@@ -57,6 +57,8 @@ button:disabled{opacity:.35;cursor:default}
 #zoom .box{margin:auto;width:92%;max-width:420px;max-height:85vh;overflow:auto}
 #zoom .box label{display:block}
 #zoom .box button{position:static}
+.sel{outline:2px solid var(--acc)}
+[data-act=memoEdit]{cursor:pointer}
 </style>
 </head>
 <body>
@@ -302,13 +304,22 @@ function eggPopup(id){
 }
 const inviteLine=i=>`${D.pub.players?.[i]?.name}｜邀請碼：${entries(D.codes).find(c=>c[1]===i)?.[0]||''}`;
 const copyText=t=>navigator.clipboard.writeText(t).then(()=>alert('已複製')).catch(()=>prompt('無法自動複製，請長按下方文字複製',t));
+let memoId='';
+// 舊版筆記是一整段文字，視為一則
+const memoList=m=>entries(typeof m?.memo==='string'?(m.memo?{old:{t:m.memo,at:0}}:{}):m?.memo).sort((a,b)=>(b[1].at||0)-(a[1].at||0));
+function writeMemo(id,v){
+  const all=Object.fromEntries(memoList(D.priv[pid]));
+  if(v) all[id]=v; else delete all[id];
+  memoId='';delete drafts.memoNew;
+  set(G(`priv/${pid}/memo`),all).catch(fail); render();
+}
 const clueList=o=>entries(o).length?`<div class="grid">${entries(o).map(([id,c])=>tile(id,c,'',block(c,c.title,catLabel(c)))).join('')}</div>`:'<p><small>目前還沒有線索</small></p>';
 
 const views={
  pubc:P=>filtered({...P.clues,...P.shared}),
  privc:(P,m)=>filtered(Object.fromEntries(entries(myClues(m)).filter(x=>x[1].kind!=='item'&&!P.shared?.[x[0]]))),
  marks:(P,m)=>filtered(Object.fromEntries(entries({...myClues(m),...P.clues,...P.shared}).filter(([id])=>m.marks?.[id]))),
- memo:(P,m)=>`<div class="card"><h3>我的筆記</h3>${field(`priv/${pid}/memo`,m.memo,'自由紀錄，只有你看得到',1)}${btn('memoSaved','儲存筆記','','main')}</div>`,
+ memo:(P,m)=>`<div class="card"><textarea data-k="memoNew" placeholder="快速紀錄，只有你看得到"></textarea>${btn('memoSave',memoId?'儲存修改':'儲存','','main')}${memoId?btn('memoCancel','取消')+btn('memoDel','刪除'):''}</div>`+memoList(m).map(([id,n])=>`<div class="card text ${id===memoId?'sel':''}" data-act="memoEdit" data-arg="${id}">${esc(n.t)}</div>`).join(''),
  items:(P,m)=>filtered(Object.fromEntries(entries(myClues(m)).filter(x=>x[1].kind==='item'))),
  role(P,m){
   const show=list=>{const max=Math.max(0,...list.map(x=>x[1].round||0));return (id,b,extra='')=>det(id,(b.round||0)===max,esc(b.cat||(b.round?roundName(P,b.round)+'劇本':'基本劇本')),extra+`<div class="text">${esc(b.text)}</div>${att(b)}`)};
@@ -318,8 +329,9 @@ const views={
     return det('p'+i,mineEdit,esc(x.name)+' 的劇本'+readRounds(l).map(n=>`<br><small>${esc(roundName(P,n))}：${D.priv[i]?.read?.['r'+n]?'✔ 已閱讀':'未閱讀'}</small>`).join(''),l.map(([id,b])=>editing?.id===id?form():f(id,b,`${btn('moveRole','↑',`${i}|${id}|-1`)}${btn('moveRole','↓',`${i}|${id}|1`)}<button class="pen" data-act="editRole" data-arg="${i}|${id}" aria-label="編輯">✏️</button>${btn('del','刪除',`host/roles/${i}/${id}`)}`)).join('')+(mineEdit&&!D.host.roles?.[i]?.[editing.id]?form():'')+btn('addRole','新增段落',i))}).join('');
  },
  notes(){
+  const noteForm=()=>`<div class="card"><input class="wide" data-e="cat" data-k="ec" placeholder="分類" value="${esc(editing.cat)}"><textarea data-e="text" data-k="ex" placeholder="備註內容">${esc(editing.text)}</textarea>${uploads('@e',editing)}<br>${btn('saveNote','儲存備註','','main')}${btn('cancel','取消')}</div>`;
   const all=entries(D.host.notes), cats=[...new Set(all.map(x=>x[1].cat).filter(Boolean))];
-  return `<select data-note>${['',...cats].map(c=>`<option value="${esc(c)}" ${c===noteCat?'selected':''}>${esc(c||'全部分類')}</option>`).join('')}</select> ${btn('addNote','新增備註','','main')}`+all.filter(([,n])=>!noteCat||n.cat===noteCat).map(([id,n])=>{const p='host/notes/'+id;return `<div class="card">${n.cat?`<span class="tag">${esc(n.cat)}</span>`:''}${field(p+'/cat',n.cat,'分類')}${field(p+'/text',n.text,'備註內容',1)}${uploads(p+'/files',n)}<br>${btn('del','刪除備註',p)}</div>`}).join('');
+  return `<select data-note>${['',...cats].map(c=>`<option value="${esc(c)}" ${c===noteCat?'selected':''}>${esc(c||'全部分類')}</option>`).join('')}</select> ${btn('addNote','新增備註','','main')}`+(editing?.note&&!D.host.notes?.[editing.id]?noteForm():'')+all.filter(([,n])=>!noteCat||n.cat===noteCat).map(([id,n])=>editing?.id===id?noteForm():`<div class="card"><button class="pen" data-act="editNote" data-arg="${id}" aria-label="編輯">✏️</button>${n.cat?`<span class="tag">${esc(n.cat)}</span>`:''}<div class="text">${esc(n.text)}</div>${att(n)}<br>${btn('del','刪除備註','host/notes/'+id)}</div>`).join('');
  },
  search(P,m){
   const r='r'+(P.round||1), list=Object.values(P.search||{});
@@ -374,7 +386,7 @@ const views={
     const used=!free(c);
     return (!filter.cat||c.cat===filter.cat) && (!filter.sub||c.sub===filter.sub) && (!filter.kind||(c.kind||'clue')===filter.kind) && (!filter.st||(filter.st==='used')===used) && `${c.title||''} ${c.text||''} ${c.cat||''} ${c.sub||''}`.includes(filter.q);
   });
-  const isNew=editing&&!editing.role&&!editing.roundN&&!editing.qp&&!editing.endScope&&!D.host.clues?.[editing.id];
+  const isNew=editing&&!editing.role&&!editing.roundN&&!editing.qp&&!editing.endScope&&!editing.note&&!D.host.clues?.[editing.id];
   return `<div class="card"><input class="wide" data-filter="q" data-k="fq" placeholder="搜尋(打完按 Enter)" value="${esc(filter.q)}">
    ${sel('data-filter="kind"',filter.kind,[['','全部類型'],['clue','線索'],['item','物品']])}${sel('data-filter="cat"',filter.cat,[['','全部大分類'],...cats.map(c=>[c,c])])}${sel('data-filter="sub"',filter.sub,[['','全部小分類'],...uniq(all.filter(x=>!filter.cat||x[1].cat===filter.cat).map(x=>x[1].sub)).map(c=>[c,c])])}${sel('data-filter="st"',filter.st,[['','全部狀態'],['used','已分配'],['free','未分配']])}
    ${btn('newClue','新增','','main')}</div>${isNew?form():''}<div class="grid">`+list.map(([id,c])=>{
@@ -631,7 +643,12 @@ const acts={
   if(D.priv[i]?.pending===id)u[`priv/${i}/pending`]=u[`priv/${i}/pendingR`]=null;
   folds['h'+i]=true;update(G(),u).then(sync).catch(fail)},
  mark:id=>set(G(`priv/${pid}/marks/${id}`),D.priv[pid]?.marks?.[id]?null:true).catch(fail),
- memoSaved:()=>alert('筆記已儲存'),
+ memoSave:()=>{const t=(drafts.memoNew||'').trim();if(!t)return alert('請先輸入內容');
+  const id=memoId||push(G('priv')).key, old=memoList(D.priv[pid]).find(x=>x[0]===id);
+  writeMemo(id,{t,at:old?.[1].at||Date.now()})},
+ memoEdit:id=>{const n=memoList(D.priv[pid]).find(x=>x[0]===id);if(!n)return;memoId=id;drafts.memoNew=n[1].t;render();scrollTo(0,0)},
+ memoCancel:()=>{memoId='';delete drafts.memoNew;render()},
+ memoDel:()=>confirm('刪除這則筆記？')&&writeMemo(memoId,null),
  read:id=>set(G(`priv/${pid}/read/${id}`),true).catch(fail),
  editRound:n=>{n=Number(n);const k='r'+n,P=D.pub,c=P.voteCfg?.[k]||{};
   Object.keys(drafts).filter(x=>x.startsWith('r_')).forEach(x=>delete drafts[x]);
@@ -645,7 +662,9 @@ const acts={
  kai:f=>{const k=f||'desc', t=app.querySelector(`[data-k=r_${k}]`), a=t.selectionStart, b=t.selectionEnd;
   if(a===b)return alert('請先在上方欄位選取文字');
   editing[k]=drafts['r_'+k]=t.value.slice(0,a)+'【楷】'+t.value.slice(a,b)+'【/楷】'+t.value.slice(b);t.value=editing[k];render()},
- addNote:()=>{noteCat='';save('host/notes/'+push(G('host/notes')).key,{text:'新備註'})},
+ addNote:()=>{noteCat='';openClue({note:true,id:push(G('host/notes')).key,cat:'',text:'',files:[]})},
+ editNote:id=>{const n=D.host.notes[id];openClue({note:true,id,cat:n.cat,text:n.text,files:filesOf(n)})},
+ saveNote:()=>{const {note,id,...n}=editing;if(!n.text?.trim()&&!n.files?.length)return alert('請輸入備註內容');editing=null;save('host/notes/'+id,{cat:n.cat||null,text:n.text||'',files:n.files||null});render()},
  del:p=>confirm('確定刪除？')&&save(p,null),
  rmFile:a=>{const [p,j]=a.split('|');setFiles(p,filesOf(p==='@e'?editing:at(p.replace(/\/files$/,''))).filter((_,n)=>n!=j))},
  toggleCat:async a=>{const k=a.indexOf('|'),n=a.slice(0,k),c=a.slice(k+1),l=catsOf('r'+n);await save('pub/searchCats/r'+n,l.includes(c)?l.filter(x=>x!==c):[...l,c]);sync()},
